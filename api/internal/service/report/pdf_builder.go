@@ -55,23 +55,7 @@ func (b *PDFBuilder) drawHeader(pdf *fpdf.Fpdf, title, periodLabel string) {
 	// 1. Company details (left) & Logo (right)
 	startY := pdf.GetY()
 
-	// Draw Logo if available and valid PNG/JPG
-	logoDrawn := false
-	if b.company != nil && b.company.LogoPath != nil && *b.company.LogoPath != "" {
-		lPath := *b.company.LogoPath
-		ext := strings.ToLower(filepath.Ext(lPath))
-		if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
-			if _, err := os.Stat(lPath); err == nil {
-				imgType := "PNG"
-				if ext == ".jpg" || ext == ".jpeg" {
-					imgType = "JPEG"
-				}
-				// 35mm wide max, placed at X=160
-				pdf.ImageOptions(lPath, 155, startY, 40, 0, false, fpdf.ImageOptions{ImageType: imgType}, 0, "")
-				logoDrawn = true
-			}
-		}
-	}
+	logoDrawn := drawCompanyLogo(pdf, b.company, startY)
 
 	// Company Info on Left
 	pdf.SetXY(15, startY)
@@ -134,6 +118,28 @@ func (b *PDFBuilder) drawHeader(pdf *fpdf.Fpdf, title, periodLabel string) {
 	pdf.SetTextColor(37, 99, 235) // Blue highlight
 	pdf.Cell(180, 6, periodLabel)
 	pdf.Ln(8)
+}
+
+// drawCompanyLogo places the company logo (40mm wide) top right when it is a
+// PNG or JPEG that exists on disk. Reports whether it was drawn.
+func drawCompanyLogo(pdf *fpdf.Fpdf, company *model.Company, y float64) bool {
+	if company == nil || company.LogoPath == nil || *company.LogoPath == "" {
+		return false
+	}
+	lPath := *company.LogoPath
+	ext := strings.ToLower(filepath.Ext(lPath))
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+		return false
+	}
+	if _, err := os.Stat(lPath); err != nil {
+		return false
+	}
+	imgType := "PNG"
+	if ext == ".jpg" || ext == ".jpeg" {
+		imgType = "JPEG"
+	}
+	pdf.ImageOptions(lPath, 155, y, 40, 0, false, fpdf.ImageOptions{ImageType: imgType}, 0, "")
+	return pdf.Ok()
 }
 
 func (b *PDFBuilder) drawEmptyNotice(pdf *fpdf.Fpdf) {

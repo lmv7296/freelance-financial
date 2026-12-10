@@ -197,12 +197,105 @@ func (r *PostgresClientInvoiceRepository) UpdateInvoiceStatus(ctx context.Contex
 	return nil
 }
 
+func (r *PostgresClientInvoiceRepository) UpdateInvoice(ctx context.Context, invoice *model.Invoice) error {
+	lineItems := invoice.LineItems
+	if lineItems == nil {
+		lineItems = []model.InvoiceLineItem{}
+	}
+	lineItemsJSON, err := json.Marshal(lineItems)
+	if err != nil {
+		return fmt.Errorf("encode line items: %w", err)
+	}
+	query := `
+		UPDATE company_invoices
+		SET client_id = $3, invoice_number = $4, issue_date = $5, due_date = $6, status = $7, paid_at = $8,
+			description = $9, trade_type = $10, payment_method = $11, vat_rate = $12, line_items = $13,
+			subtotal_cents = $14, vat_cents = $15, total_cents = $16, updated_at = NOW()
+		WHERE company_id = $1 AND id = $2
+	`
+	res, err := r.db.ExecContext(ctx, query,
+		invoice.CompanyID, invoice.ID, nullIfEmpty(invoice.ClientID), invoice.InvoiceNumber, invoice.IssueDate,
+		invoice.DueDate, invoice.Status, invoice.PaidAt,
+		nullIfEmpty(invoice.Description), nullIfEmpty(invoice.TradeType), nullIfEmpty(invoice.PaymentMethod),
+		invoice.VatRate, string(lineItemsJSON),
+		invoice.SubtotalCents, invoice.VatAmountCents, invoice.TotalCents,
+	)
+	if err != nil {
+		return fmt.Errorf("update invoice: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrInvoiceNotFound
+	}
+	return nil
+}
+
+// DeleteInvoice removes the invoice. Expenses linked to it keep existing and
+// lose the link (ON DELETE SET NULL).
+func (r *PostgresClientInvoiceRepository) DeleteInvoice(ctx context.Context, companyID, invoiceID string) error {
+	res, err := r.db.ExecContext(ctx,
+		`DELETE FROM company_invoices WHERE company_id = $1 AND id = $2`, companyID, invoiceID)
+	if err != nil {
+		return fmt.Errorf("delete invoice: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrInvoiceNotFound
+	}
+	return nil
+}
+
+func (r *PostgresClientInvoiceRepository) SetInvoicePublicToken(ctx context.Context, companyID, invoiceID, token string) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE company_invoices SET public_token = $3, updated_at = NOW() WHERE company_id = $1 AND id = $2`,
+		companyID, invoiceID, nullIfEmpty(token))
+	if err != nil {
+		return fmt.Errorf("set invoice link: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrInvoiceNotFound
+	}
+	return nil
+}
+
+func (r *PostgresClientInvoiceRepository) GetInvoiceByPublicToken(ctx context.Context, token string) (*model.Invoice, error) {
+	if token == "" {
+		return nil, ErrInvoiceNotFound
+	}
+	query := `
+		SELECT ` + invoiceColumns + `
+		FROM company_invoices i
+		LEFT JOIN clients c ON i.client_id = c.id
+		WHERE i.public_token = $1
+	`
+	inv, err := scanInvoice(r.db.QueryRowContext(ctx, query, token))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvoiceNotFound
+		}
+		return nil, err
+	}
+	return inv, nil
+}
+
+func (r *PostgresClientInvoiceRepository) SetInvoiceRemindedAt(ctx context.Context, companyID, invoiceID string, at time.Time) error {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE company_invoices SET last_reminded_at = $3, updated_at = NOW() WHERE company_id = $1 AND id = $2`,
+		companyID, invoiceID, at.UTC())
+	if err != nil {
+		return fmt.Errorf("save reminder time: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrInvoiceNotFound
+	}
+	return nil
+}
+
 const invoiceColumns = `
 	i.id, i.company_id, COALESCE(i.client_id, ''), COALESCE(c.name, ''),
 	i.invoice_number, i.issue_date, i.due_date, i.status, i.paid_at, i.currency,
 	COALESCE(i.description, ''), COALESCE(i.trade_type, ''), COALESCE(i.payment_method, ''),
 	i.vat_rate::float8, i.line_items::text,
-	i.subtotal_cents, i.vat_cents, i.total_cents, i.created_at
+	i.subtotal_cents, i.vat_cents, i.total_cents, i.created_at,
+	COALESCE(i.public_token, ''), i.last_reminded_at
 `
 
 func scanInvoice(row rowScanner) (*model.Invoice, error) {
@@ -210,12 +303,14 @@ func scanInvoice(row rowScanner) (*model.Invoice, error) {
 	var iDate, dDate, pDate sql.NullString
 	var status, currency sql.NullString
 	var lineItemsJSON string
+	var remindedAt sql.NullTime
 	if err := row.Scan(
 		&i.ID, &i.CompanyID, &i.ClientID, &i.ClientName,
 		&i.InvoiceNumber, &iDate, &dDate, &status, &pDate, &currency,
 		&i.Description, &i.TradeType, &i.PaymentMethod,
 		&i.VatRate, &lineItemsJSON,
 		&i.SubtotalCents, &i.VatAmountCents, &i.TotalCents, &i.CreatedAt,
+		&i.PublicToken, &remindedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -238,6 +333,10 @@ func scanInvoice(row rowScanner) (*model.Invoice, error) {
 		i.Currency = currency.String
 	} else {
 		i.Currency = "EUR"
+	}
+	if remindedAt.Valid {
+		t := remindedAt.Time.UTC()
+		i.LastRemindedAt = &t
 	}
 	if err := json.Unmarshal([]byte(lineItemsJSON), &i.LineItems); err != nil || i.LineItems == nil {
 		i.LineItems = []model.InvoiceLineItem{}

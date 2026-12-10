@@ -26,7 +26,26 @@ var (
 	ErrInvoiceNumberTaken      = errors.New("invoice_number is already used by another invoice")
 	ErrInvoiceLineItems        = errors.New("line_items needs at least one line with a quantity above 0 and a unit price of 0 or more")
 	ErrInvalidInvoiceVatRate   = errors.New("vat_rate must be between 0 and 100")
+	ErrInvoiceBackToDraft      = errors.New("a sent invoice can't become a draft again; cancel it instead")
 )
+
+// Errors for actions that don't fit the invoice's current status (HTTP 409).
+var (
+	ErrInvoiceNotDraft      = errors.New("only draft invoices can be changed or deleted; cancel a sent invoice instead")
+	ErrInvoiceNotShareable  = errors.New("drafts and cancelled invoices have no payment link")
+	ErrInvoiceNotRemindable = errors.New("a reminder can only be sent for an unpaid, sent invoice")
+	ErrReminderTooSoon      = errors.New("a reminder for this invoice was just sent; try again later")
+)
+
+// ErrClientHasNoEmail is returned when a reminder can't be sent (HTTP 422).
+var ErrClientHasNoEmail = errors.New("this client has no email address; add one to the client first")
+
+// StateError marks an action that isn't allowed in the invoice's current
+// status (HTTP 409). The underlying error stays reachable with errors.Is.
+type StateError struct{ Err error }
+
+func (e *StateError) Error() string { return e.Err.Error() }
+func (e *StateError) Unwrap() error { return e.Err }
 
 // ValidationError marks a problem with the request's input (HTTP 422).
 // The underlying error stays reachable with errors.Is.
@@ -39,10 +58,19 @@ func (e *ValidationError) Unwrap() error { return e.Err }
 var invoiceInputErrors = []error{
 	ErrInvoiceClientRequired, ErrInvalidInvoiceStatus, ErrInvalidNewInvoiceStatus,
 	ErrInvalidInvoiceDate, ErrDueBeforeIssue, ErrInvoiceNumberTaken,
-	ErrInvoiceLineItems, ErrInvalidInvoiceVatRate,
+	ErrInvoiceLineItems, ErrInvalidInvoiceVatRate, ErrInvoiceBackToDraft, ErrClientHasNoEmail,
+}
+
+var invoiceStateErrors = []error{
+	ErrInvoiceNotDraft, ErrInvoiceNotShareable, ErrInvoiceNotRemindable, ErrReminderTooSoon,
 }
 
 func asInvoiceInputError(err error) error {
+	for _, target := range invoiceStateErrors {
+		if errors.Is(err, target) {
+			return &StateError{Err: err}
+		}
+	}
 	for _, target := range invoiceInputErrors {
 		if errors.Is(err, target) {
 			return &ValidationError{Err: err}
@@ -58,21 +86,46 @@ type ClientInvoiceService interface {
 	UpdateClient(ctx context.Context, companyID, clientID string, input *model.ClientInput) (*model.Client, error)
 	CreateInvoice(ctx context.Context, companyID string, req *model.CreateInvoiceRequest) (*model.Invoice, error)
 	UpdateInvoice(ctx context.Context, companyID, invoiceID string, req *model.UpdateInvoiceRequest) (*model.Invoice, error)
+	DeleteInvoice(ctx context.Context, companyID, invoiceID string) error
+
+	// InvoicePDF renders the invoice; returns the file name and the PDF.
+	InvoicePDF(ctx context.Context, companyID, invoiceID, lang string) (string, []byte, error)
+	// ShareInvoice returns the link the client can open without an account.
+	ShareInvoice(ctx context.Context, companyID, invoiceID string) (string, error)
+	// SendReminder emails the client a payment reminder with the PDF and link.
+	SendReminder(ctx context.Context, companyID, invoiceID, lang string) (*model.Invoice, error)
+	// ExportInvoicesCSV lists the invoices as a CSV for Excel.
+	ExportInvoicesCSV(ctx context.Context, companyID string, filter InvoiceExportFilter) (string, []byte, error)
+
+	// For the public /pay/<token> page
+	GetPublicInvoice(ctx context.Context, token string) (*model.PublicInvoice, error)
+	PublicInvoicePDF(ctx context.Context, token, lang string) (string, []byte, error)
 }
 
 type clientInvoiceService struct {
 	clientRepo   repository.ClientInvoiceRepository
 	settingsRepo repository.SettingsRepository
+	companyRepo  repository.CompanyRepository
+	email        EmailSender
 	now          func() time.Time
 }
 
 // NewClientInvoiceService builds the service. settingsRepo provides invoice
-// numbering, payment term and default VAT rate (from Settings → Invoices).
+// numbering, payment term and default VAT rate (from Settings → Invoices);
+// companyRepo the details printed on the invoice; email sends reminders.
 func NewClientInvoiceService(
 	clientRepo repository.ClientInvoiceRepository,
 	settingsRepo repository.SettingsRepository,
+	companyRepo repository.CompanyRepository,
+	email EmailSender,
 ) ClientInvoiceService {
-	return &clientInvoiceService{clientRepo: clientRepo, settingsRepo: settingsRepo, now: time.Now}
+	return &clientInvoiceService{
+		clientRepo:   clientRepo,
+		settingsRepo: settingsRepo,
+		companyRepo:  companyRepo,
+		email:        email,
+		now:          time.Now,
+	}
 }
 
 // today is the calendar date in the Netherlands, so an invoice made late in
@@ -344,16 +397,27 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 	if req == nil {
 		req = &model.UpdateInvoiceRequest{}
 	}
+	wasDraft := invoice.Status == model.InvoiceStatusDraft
+	contentChanged := req.ChangesContent()
+	if contentChanged && !wasDraft {
+		return nil, ErrInvoiceNotDraft
+	}
+
+	if contentChanged {
+		if err := s.applyDraftChanges(ctx, invoice, req); err != nil {
+			return nil, err
+		}
+	}
 
 	if req.DueDate != nil {
 		due, err := parseInvoiceDate(*req.DueDate)
 		if err != nil {
 			return nil, err
 		}
-		if invoice.IssueDate != "" && due.Format(time.DateOnly) < invoice.IssueDate {
-			return nil, ErrDueBeforeIssue
-		}
 		invoice.DueDate = due.Format(time.DateOnly)
+	}
+	if invoice.IssueDate != "" && invoice.DueDate < invoice.IssueDate {
+		return nil, ErrDueBeforeIssue
 	}
 
 	if req.Status != nil {
@@ -362,6 +426,10 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 		case model.InvoiceStatusDraft, model.InvoiceStatusSent, model.InvoiceStatusPaid, model.InvoiceStatusCancelled:
 		default:
 			return nil, ErrInvalidInvoiceStatus
+		}
+		// Once sent, an invoice stays in the administration as sent
+		if status == model.InvoiceStatusDraft && !wasDraft {
+			return nil, ErrInvoiceBackToDraft
 		}
 		invoice.Status = status
 	}
@@ -384,10 +452,118 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 		invoice.PaidAt = nil
 	}
 
-	if err := s.clientRepo.UpdateInvoiceStatus(ctx, invoice); err != nil {
+	if contentChanged {
+		err = s.clientRepo.UpdateInvoice(ctx, invoice)
+	} else {
+		err = s.clientRepo.UpdateInvoiceStatus(ctx, invoice)
+	}
+	if err != nil {
 		return nil, err
 	}
+	if contentChanged {
+		if err := s.advanceNextNumber(ctx, companyID, invoice.InvoiceNumber); err != nil {
+			return nil, err
+		}
+		// Re-read so derived fields (client name) are current
+		return s.clientRepo.GetInvoiceByID(ctx, companyID, invoiceID)
+	}
 	return invoice, nil
+}
+
+// applyDraftChanges validates the content fields of req and copies them onto
+// the draft invoice, recalculating the totals.
+func (s *clientInvoiceService) applyDraftChanges(ctx context.Context, invoice *model.Invoice, req *model.UpdateInvoiceRequest) error {
+	if req.ClientID != nil {
+		client, err := s.clientRepo.GetClientByID(ctx, invoice.CompanyID, strings.TrimSpace(*req.ClientID))
+		if err != nil {
+			if errors.Is(err, repository.ErrClientNotFound) {
+				return ErrInvoiceClientRequired
+			}
+			return err
+		}
+		invoice.ClientID = client.ID
+		invoice.ClientName = client.Name
+	}
+	if req.InvoiceNumber != nil {
+		number := strings.TrimSpace(*req.InvoiceNumber)
+		if number == "" {
+			return &ValidationError{Err: errors.New("invoice_number can't be empty")}
+		}
+		if !strings.EqualFold(number, invoice.InvoiceNumber) {
+			existing, err := s.clientRepo.ListInvoices(ctx, invoice.CompanyID, nil)
+			if err != nil {
+				return fmt.Errorf("list invoices: %w", err)
+			}
+			for _, other := range existing {
+				if other.ID != invoice.ID && strings.EqualFold(other.InvoiceNumber, number) {
+					return ErrInvoiceNumberTaken
+				}
+			}
+		}
+		invoice.InvoiceNumber = number
+	}
+	if req.IssueDate != nil {
+		issue, err := parseInvoiceDate(*req.IssueDate)
+		if err != nil {
+			return err
+		}
+		invoice.IssueDate = issue.Format(time.DateOnly)
+	}
+	if req.Description != nil {
+		invoice.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.TradeType != nil {
+		invoice.TradeType = strings.TrimSpace(*req.TradeType)
+	}
+	if req.PaymentMethod != nil {
+		invoice.PaymentMethod = strings.TrimSpace(*req.PaymentMethod)
+	}
+	if req.VatRate != nil {
+		if *req.VatRate < 0 || *req.VatRate > 100 || math.IsNaN(*req.VatRate) {
+			return ErrInvalidInvoiceVatRate
+		}
+		invoice.VatRate = *req.VatRate
+	}
+	lines := invoice.LineItems
+	if req.LineItems != nil {
+		lines = *req.LineItems
+	}
+	lineItems, subtotal, err := calculateLineItems(lines)
+	if err != nil {
+		return err
+	}
+	vatCents := int64(math.Round(float64(subtotal) * invoice.VatRate / 100))
+	invoice.LineItems = lineItems
+	invoice.SubtotalCents = subtotal
+	invoice.VatAmountCents = vatCents
+	invoice.TotalCents = subtotal + vatCents
+	return nil
+}
+
+// advanceNextNumber keeps Settings → Invoices "next number" ahead of number.
+func (s *clientInvoiceService) advanceNextNumber(ctx context.Context, companyID, number string) error {
+	defaults, err := s.settingsRepo.GetInvoiceDefaults(ctx, companyID)
+	if err != nil {
+		return fmt.Errorf("get invoice defaults: %w", err)
+	}
+	if used := extractNumericSuffix(number); used >= defaults.NextNumber {
+		defaults.NextNumber = used + 1
+		if err := s.settingsRepo.UpdateInvoiceDefaults(ctx, companyID, defaults); err != nil {
+			return fmt.Errorf("advance invoice number: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *clientInvoiceService) DeleteInvoice(ctx context.Context, companyID, invoiceID string) error {
+	invoice, err := s.clientRepo.GetInvoiceByID(ctx, companyID, invoiceID)
+	if err != nil {
+		return err
+	}
+	if invoice.Status != model.InvoiceStatusDraft {
+		return &StateError{Err: ErrInvoiceNotDraft}
+	}
+	return s.clientRepo.DeleteInvoice(ctx, companyID, invoiceID)
 }
 
 func parseInvoiceDate(value string) (time.Time, error) {

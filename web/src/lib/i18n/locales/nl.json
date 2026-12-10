@@ -1109,6 +1109,32 @@
       "close": "Sluiten",
       "copyLink": "Kopieer betaallink",
       "downloadPdf": "PDF downloaden"
+    },
+    "actions": {
+      "edit": "Concept bewerken",
+      "editTitle": "Concept {id} bewerken",
+      "editDescription": "Pas het concept aan. Zet de status op Openstaand om het te versturen.",
+      "editSubmit": "Concept opslaan",
+      "delete": "Concept verwijderen",
+      "deleteConfirm": "Concept {id} verwijderen? Dit kan niet ongedaan worden gemaakt.",
+      "deleteFailed": "Verwijderen is niet gelukt: {message}",
+      "cancel": "Factuur annuleren",
+      "cancelConfirm": "Factuur {id} annuleren? Een verstuurde factuur blijft in je administratie staan als geannuleerd, en de betaallink werkt dan niet meer.",
+      "cancelFailed": "Annuleren is niet gelukt: {message}",
+      "linkCopied": "Betaallink gekopieerd. Je klant kan daarmee de factuur bekijken en betalen.",
+      "linkManual": "Kopieer de betaallink:",
+      "linkFailed": "De betaallink kon niet worden gemaakt: {message}",
+      "noEmail": "Deze klant heeft geen e-mailadres. Voeg dat eerst toe bij de klant.",
+      "remindConfirm": "Betalingsherinnering met de factuur als pdf sturen naar {email}?",
+      "remindConfirmAgain": "Je stuurde op {date} al een herinnering. Nog een sturen naar {email}?",
+      "reminded": "Herinnering verstuurd naar {email}.",
+      "remindFailed": "De herinnering is niet verstuurd: {message}",
+      "lastReminded": "Laatste herinnering: {date}",
+      "lastReminderLabel": "Laatste herinnering",
+      "pdfFailed": "De pdf kon niet worden gemaakt: {message}",
+      "exportHint": "Downloadt de facturen van het gekozen tabblad als CSV voor Excel",
+      "exported": "{filename} staat in je downloads.",
+      "exportFailed": "Exporteren is niet gelukt: {message}"
     }
   },
   "invoiceForm": {
@@ -1392,5 +1418,35 @@
   "authLayout": {
     "tagline": "Facturen, bonnetjes en btw voor vakmensen en zzp'ers",
     "back": "← Terug naar de startpagina"
+  },
+  "pay": {
+    "invoiceFrom": "Factuur van",
+    "open": "Openstaand",
+    "overdue": "Verlopen",
+    "paid": "Betaald",
+    "invoiceNumber": "Factuur {id}",
+    "dueOn": "Te betalen vóór {date}",
+    "paidOn": "Betaald op {date}",
+    "thanks": "Deze factuur is betaald. Bedankt!",
+    "transferTitle": "Betalen via overboeking",
+    "amount": "Bedrag",
+    "iban": "IBAN",
+    "holder": "Ten name van",
+    "reference": "Omschrijving",
+    "noIban": "Neem contact op met {email} voor de betaalgegevens.",
+    "copy": "{label} kopiëren",
+    "detailsTitle": "Factuur",
+    "issuedOn": "Datum {date}",
+    "billedTo": "Aan {name}",
+    "line": "Omschrijving",
+    "subtotal": "Subtotaal",
+    "vat": "Btw {rate}%",
+    "total": "Totaal",
+    "downloadPdf": "Factuur downloaden (pdf)",
+    "vatNumber": "Btw",
+    "notFoundTitle": "Deze link werkt niet (meer)",
+    "notFoundText": "De factuur is niet gevonden of geannuleerd. Neem contact op met de afzender.",
+    "errorTitle": "De factuur kon niet worden geladen",
+    "errorText": "Probeer het over een paar minuten opnieuw."
   }
 }

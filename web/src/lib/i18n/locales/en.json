@@ -1109,6 +1109,32 @@
       "close": "Close",
       "copyLink": "Copy payment link",
       "downloadPdf": "Download PDF"
+    },
+    "actions": {
+      "edit": "Edit draft",
+      "editTitle": "Edit draft {id}",
+      "editDescription": "Change the draft. Set the status to Outstanding to send it.",
+      "editSubmit": "Save draft",
+      "delete": "Delete draft",
+      "deleteConfirm": "Delete draft {id}? This can't be undone.",
+      "deleteFailed": "Could not delete: {message}",
+      "cancel": "Cancel invoice",
+      "cancelConfirm": "Cancel invoice {id}? A sent invoice stays in your records as cancelled, and its payment link stops working.",
+      "cancelFailed": "Could not cancel: {message}",
+      "linkCopied": "Payment link copied. Your client can use it to view and pay the invoice.",
+      "linkManual": "Copy the payment link:",
+      "linkFailed": "Could not create the payment link: {message}",
+      "noEmail": "This client has no email address. Add one to the client first.",
+      "remindConfirm": "Send a payment reminder with the invoice PDF to {email}?",
+      "remindConfirmAgain": "You already sent a reminder on {date}. Send another to {email}?",
+      "reminded": "Reminder sent to {email}.",
+      "remindFailed": "The reminder wasn't sent: {message}",
+      "lastReminded": "Last reminder: {date}",
+      "lastReminderLabel": "Last reminder",
+      "pdfFailed": "Could not create the PDF: {message}",
+      "exportHint": "Downloads the invoices in the selected tab as a CSV for Excel",
+      "exported": "{filename} is in your downloads.",
+      "exportFailed": "Export failed: {message}"
     }
   },
   "invoiceForm": {
@@ -1392,5 +1418,35 @@
   "authLayout": {
     "tagline": "Invoices, receipts and VAT for tradespeople and freelancers",
     "back": "← Back to the home page"
+  },
+  "pay": {
+    "invoiceFrom": "Invoice from",
+    "open": "Outstanding",
+    "overdue": "Overdue",
+    "paid": "Paid",
+    "invoiceNumber": "Invoice {id}",
+    "dueOn": "Due by {date}",
+    "paidOn": "Paid on {date}",
+    "thanks": "This invoice has been paid. Thank you!",
+    "transferTitle": "Pay by bank transfer",
+    "amount": "Amount",
+    "iban": "IBAN",
+    "holder": "Account holder",
+    "reference": "Reference",
+    "noIban": "Contact {email} for the payment details.",
+    "copy": "Copy {label}",
+    "detailsTitle": "Invoice",
+    "issuedOn": "Dated {date}",
+    "billedTo": "To {name}",
+    "line": "Description",
+    "subtotal": "Subtotal",
+    "vat": "VAT {rate}%",
+    "total": "Total",
+    "downloadPdf": "Download invoice (PDF)",
+    "vatNumber": "VAT",
+    "notFoundTitle": "This link doesn't work (anymore)",
+    "notFoundText": "The invoice wasn't found or was cancelled. Please contact the sender.",
+    "errorTitle": "The invoice couldn't be loaded",
+    "errorText": "Please try again in a few minutes."
   }
 }

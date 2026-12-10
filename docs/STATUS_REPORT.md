@@ -7,6 +7,8 @@ _Snapshot: 17 Nov 2026. Frontend `main` @ 3039178, backend `GO_Freelancer` @ 55d
 > - The test receipt images are gone. This came from GO_Freelancer PR #1, which the snapshot below missed.
 > - The `auth.go` change is committed.
 
+> **Update 7 Dec 2026:** Invoices are done (frontend items 1 and 3, backend item 3): PDF download, payment link (`/pay/<token>` page for the client, with IBAN and PDF), payment reminder email (with the PDF attached), CSV export, and editing/deleting drafts. Sent invoices can only be cancelled. Needs migration `010_invoice_share_and_reminders.sql`. Also fixed: company address/KvK missing from PDFs (the Postgres company read skipped those columns), and saving invoice settings for a company without an `invoice_defaults` row, which broke invoice creation.
+
 This was put together by reading the code. Nothing was run, so "working" means "wired end-to-end in the code", not "tested in the browser".
 
 ---

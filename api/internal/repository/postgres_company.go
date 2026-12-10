@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go-freelancer/internal/model"
 )
@@ -43,28 +44,23 @@ func (r *PostgresCompanyRepository) Create(ctx context.Context, company *model.C
 
 func (r *PostgresCompanyRepository) GetByID(ctx context.Context, id string) (*model.Company, error) {
 	query := `
-		SELECT id, name, trade_name, legal_form, tax_regime, vat_number, country, email, phone, website, iban, logo_path, created_at, updated_at
+		SELECT id, name, trade_name, legal_form, tax_regime, started_on,
+		       kvk_number, kvk_branch_number, vat_number, rsin,
+		       street, postal_code, city, country, email, phone, website,
+		       iban, iban_holder_name, logo_path, created_at, updated_at
 		FROM companies
 		WHERE id = $1
 	`
 	var c model.Company
-	var name, trade, legal, regime, vat, email, phone, website, iban, logo sql.NullString
+	var name, trade, legal, regime, kvk, kvkBranch, vat, rsin, street, postal, city,
+		email, phone, website, iban, ibanHolder, logo sql.NullString
+	var startedOn sql.NullTime
 
 	err := r.db.QueryRowContext(ctx, query, id).Scan(
-		&c.ID,
-		&name,
-		&trade,
-		&legal,
-		&regime,
-		&vat,
-		&c.Country,
-		&email,
-		&phone,
-		&website,
-		&iban,
-		&logo,
-		&c.CreatedAt,
-		&c.UpdatedAt,
+		&c.ID, &name, &trade, &legal, &regime, &startedOn,
+		&kvk, &kvkBranch, &vat, &rsin,
+		&street, &postal, &city, &c.Country, &email, &phone, &website,
+		&iban, &ibanHolder, &logo, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -73,36 +69,23 @@ func (r *PostgresCompanyRepository) GetByID(ctx context.Context, id string) (*mo
 		return nil, fmt.Errorf("select company: %w", err)
 	}
 
-	if name.Valid {
-		c.Name = &name.String
+	str := func(v sql.NullString) *string {
+		if !v.Valid {
+			return nil
+		}
+		s := v.String
+		return &s
 	}
-	if trade.Valid {
-		c.TradeName = &trade.String
+	c.Name, c.TradeName, c.LegalForm, c.TaxRegime = str(name), str(trade), str(legal), str(regime)
+	c.KVKNumber, c.KVKBranchNumber, c.VATNumber, c.RSIN = str(kvk), str(kvkBranch), str(vat), str(rsin)
+	c.Street, c.PostalCode, c.City = str(street), str(postal), str(city)
+	c.Email, c.Phone, c.Website = str(email), str(phone), str(website)
+	c.IBAN, c.IBANHolderName, c.LogoPath = str(iban), str(ibanHolder), str(logo)
+	if startedOn.Valid {
+		t := startedOn.Time
+		c.StartedOn = &t
 	}
-	if legal.Valid {
-		c.LegalForm = &legal.String
-	}
-	if regime.Valid {
-		c.TaxRegime = &regime.String
-	}
-	if vat.Valid {
-		c.VATNumber = &vat.String
-	}
-	if email.Valid {
-		c.Email = &email.String
-	}
-	if phone.Valid {
-		c.Phone = &phone.String
-	}
-	if website.Valid {
-		c.Website = &website.String
-	}
-	if iban.Valid {
-		c.IBAN = &iban.String
-	}
-	if logo.Valid {
-		c.LogoPath = &logo.String
-	}
+	c.Country = strings.TrimSpace(c.Country) // CHAR column: padded
 
 	return &c, nil
 }

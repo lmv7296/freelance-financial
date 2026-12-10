@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -224,9 +225,10 @@ func (r *PostgresSettingsRepository) GetInvoiceDefaults(ctx context.Context, com
 	`
 	var d model.InvoiceDefaults
 	var up time.Time
+	var vatRate float64 // NUMERIC(5,2) column, e.g. "21.00"
 	err := r.db.QueryRowContext(ctx, query, companyID).Scan(
 		&d.PaymentTermDays, &d.NumberPrefix, &d.NextNumber, &d.NumberPadding,
-		&d.DefaultVatRate, &d.DefaultPaymentMethod, &d.FooterText, &up,
+		&vatRate, &d.DefaultPaymentMethod, &d.FooterText, &up,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -236,6 +238,7 @@ func (r *PostgresSettingsRepository) GetInvoiceDefaults(ctx context.Context, com
 		}
 		return nil, fmt.Errorf("select invoice_defaults: %w", err)
 	}
+	d.DefaultVatRate = int(math.Round(vatRate))
 	d.UpdatedAt = up.Format(time.RFC3339)
 	return &d, nil
 }
@@ -243,7 +246,9 @@ func (r *PostgresSettingsRepository) GetInvoiceDefaults(ctx context.Context, com
 func (r *PostgresSettingsRepository) UpdateInvoiceDefaults(ctx context.Context, companyID string, defaults *model.InvoiceDefaults) error {
 	query := `
 		INSERT INTO invoice_defaults (company_id, payment_term_days, number_prefix, next_number, number_padding, default_vat_rate, default_payment_method, footer_text, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		-- Both columns are NOT NULL: unset means the column defaults from 003_create_settings_tables.sql.
+		-- Without this, a new company's first invoice failed while saving the next number.
+		VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'PIN / Betaalpas'), COALESCE($8, ''), $9)
 		ON CONFLICT (company_id) DO UPDATE
 		SET payment_term_days = EXCLUDED.payment_term_days,
 		    number_prefix = EXCLUDED.number_prefix,
@@ -437,4 +442,3 @@ func (r *PostgresSettingsRepository) UpdateUserPreferences(ctx context.Context, 
 	)
 	return err
 }
-

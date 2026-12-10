@@ -27,6 +27,13 @@ type ClientInvoiceRepository interface {
 	CreateInvoice(ctx context.Context, invoice *model.Invoice) error
 	// UpdateInvoiceStatus saves the lifecycle fields: status, due_date and paid_at.
 	UpdateInvoiceStatus(ctx context.Context, invoice *model.Invoice) error
+	// UpdateInvoice saves every editable field: the lifecycle fields plus
+	// client, number, dates, texts, VAT rate, lines and totals.
+	UpdateInvoice(ctx context.Context, invoice *model.Invoice) error
+	DeleteInvoice(ctx context.Context, companyID, invoiceID string) error
+	SetInvoicePublicToken(ctx context.Context, companyID, invoiceID, token string) error
+	GetInvoiceByPublicToken(ctx context.Context, token string) (*model.Invoice, error)
+	SetInvoiceRemindedAt(ctx context.Context, companyID, invoiceID string, at time.Time) error
 }
 
 // MemoryClientInvoiceRepository is a thread-safe in-memory store for clients and invoices.
@@ -107,6 +114,83 @@ func (r *MemoryClientInvoiceRepository) UpdateInvoiceStatus(ctx context.Context,
 	return nil
 }
 
+func (r *MemoryClientInvoiceRepository) UpdateInvoice(ctx context.Context, invoice *model.Invoice) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.invoices[invoice.ID]
+	if !ok || existing.CompanyID != invoice.CompanyID {
+		return ErrInvoiceNotFound
+	}
+	cp := *invoice
+	// Not editable through this method
+	cp.PublicToken = existing.PublicToken
+	cp.LastRemindedAt = existing.LastRemindedAt
+	cp.CreatedAt = existing.CreatedAt
+	cp.ClientName = ""
+	if c, ok := r.clients[cp.ClientID]; ok {
+		cp.ClientName = c.Name
+	}
+	r.invoices[invoice.ID] = &cp
+	return nil
+}
+
+func (r *MemoryClientInvoiceRepository) DeleteInvoice(ctx context.Context, companyID, invoiceID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.invoices[invoiceID]
+	if !ok || existing.CompanyID != companyID {
+		return ErrInvoiceNotFound
+	}
+	delete(r.invoices, invoiceID)
+	return nil
+}
+
+func (r *MemoryClientInvoiceRepository) SetInvoicePublicToken(ctx context.Context, companyID, invoiceID, token string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.invoices[invoiceID]
+	if !ok || existing.CompanyID != companyID {
+		return ErrInvoiceNotFound
+	}
+	existing.PublicToken = token
+	return nil
+}
+
+func (r *MemoryClientInvoiceRepository) GetInvoiceByPublicToken(ctx context.Context, token string) (*model.Invoice, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if token == "" {
+		return nil, ErrInvoiceNotFound
+	}
+	for _, inv := range r.invoices {
+		if inv.PublicToken == token {
+			cp := *inv
+			if c, ok := r.clients[cp.ClientID]; ok {
+				cp.ClientName = c.Name
+			}
+			return &cp, nil
+		}
+	}
+	return nil, ErrInvoiceNotFound
+}
+
+func (r *MemoryClientInvoiceRepository) SetInvoiceRemindedAt(ctx context.Context, companyID, invoiceID string, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.invoices[invoiceID]
+	if !ok || existing.CompanyID != companyID {
+		return ErrInvoiceNotFound
+	}
+	t := at.UTC()
+	existing.LastRemindedAt = &t
+	return nil
+}
+
 func (r *MemoryClientInvoiceRepository) ListInvoices(ctx context.Context, companyID string, clientID *string) ([]*model.Invoice, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -182,4 +266,3 @@ func (r *MemoryClientInvoiceRepository) CreateInvoice(ctx context.Context, invoi
 	r.invoices[invoice.ID] = &cp
 	return nil
 }
-

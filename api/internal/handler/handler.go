@@ -92,6 +92,15 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authLimiter *middleware.Rat
 	mux.HandleFunc("GET /api/v1/invoices", h.RequireAuth(h.ListInvoices))
 	mux.HandleFunc("POST /api/v1/invoices", h.RequireAuth(h.CreateInvoice))
 	mux.HandleFunc("PATCH /api/v1/invoices/{id}", h.RequireAuth(h.UpdateInvoice))
+	mux.HandleFunc("DELETE /api/v1/invoices/{id}", h.RequireAuth(h.DeleteInvoice))
+	mux.HandleFunc("GET /api/v1/invoices/export", h.RequireAuth(h.ExportInvoices))
+	mux.HandleFunc("GET /api/v1/invoices/{id}/pdf", h.RequireAuth(h.GetInvoicePDF))
+	mux.HandleFunc("POST /api/v1/invoices/{id}/share", h.RequireAuth(h.ShareInvoice))
+	mux.HandleFunc("POST /api/v1/invoices/{id}/reminder", h.RequireAuth(h.SendInvoiceReminder))
+
+	// Invoice pages for clients (no account; the token in the link is the key)
+	mux.HandleFunc("GET /api/v1/public/invoices/{token}", h.GetPublicInvoice)
+	mux.HandleFunc("GET /api/v1/public/invoices/{token}/pdf", h.GetPublicInvoicePDF)
 
 	// Phase 3: Company settings & logo
 	mux.HandleFunc("GET /api/v1/settings/company", h.RequireAuth(h.GetCompany))
