@@ -156,7 +156,7 @@ func (r *PostgresClientInvoiceRepository) CreateInvoice(ctx context.Context, inv
 		return fmt.Errorf("encode line items: %w", err)
 	}
 	vatRate := invoice.VatRate
-	if vatRate == 0 && invoice.VatAmountCents == 0 && invoice.SubtotalCents == 0 {
+	if vatRate == 0 && invoice.VatAmountCents == 0 && invoice.SubtotalCents == 0 && !invoice.VatExemptKOR {
 		vatRate = 21
 	}
 
@@ -164,17 +164,19 @@ func (r *PostgresClientInvoiceRepository) CreateInvoice(ctx context.Context, inv
 		INSERT INTO company_invoices (
 			id, company_id, client_id, invoice_number, issue_date, due_date, status, paid_at, currency,
 			description, trade_type, payment_method, vat_rate, line_items,
-			subtotal_cents, vat_cents, total_cents, created_at, updated_at
+			subtotal_cents, vat_cents, total_cents, created_at, updated_at,
+			delivery_date, vat_exempt_kor
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20)
 		ON CONFLICT (id) DO NOTHING
 	`
 	_, err = r.db.ExecContext(ctx, query,
-		invoice.ID, invoice.CompanyID, nullIfEmpty(invoice.ClientID), invoice.InvoiceNumber, invoice.IssueDate,
+		invoice.ID, invoice.CompanyID, nullIfEmpty(invoice.ClientID), nullIfEmpty(invoice.InvoiceNumber), invoice.IssueDate,
 		invoice.DueDate, invoice.Status, invoice.PaidAt, invoice.Currency,
 		nullIfEmpty(invoice.Description), nullIfEmpty(invoice.TradeType), nullIfEmpty(invoice.PaymentMethod),
 		vatRate, string(lineItemsJSON),
 		invoice.SubtotalCents, invoice.VatAmountCents, invoice.TotalCents, invoice.CreatedAt,
+		nullIfEmpty(invoice.DeliveryDate), invoice.VatExemptKOR,
 	)
 	if isUniqueViolation(err) {
 		return ErrDuplicateInvoiceNumber
@@ -185,12 +187,16 @@ func (r *PostgresClientInvoiceRepository) CreateInvoice(ctx context.Context, inv
 func (r *PostgresClientInvoiceRepository) UpdateInvoiceStatus(ctx context.Context, invoice *model.Invoice) error {
 	query := `
 		UPDATE company_invoices
-		SET status = $3, due_date = $4, paid_at = $5, updated_at = NOW()
+		SET status = $3, due_date = $4, paid_at = $5, invoice_number = $6, updated_at = NOW()
 		WHERE company_id = $1 AND id = $2
 	`
 	res, err := r.db.ExecContext(ctx, query,
 		invoice.CompanyID, invoice.ID, invoice.Status, invoice.DueDate, invoice.PaidAt,
+		nullIfEmpty(invoice.InvoiceNumber),
 	)
+	if isUniqueViolation(err) {
+		return ErrDuplicateInvoiceNumber
+	}
 	if err != nil {
 		return fmt.Errorf("update invoice: %w", err)
 	}
@@ -202,15 +208,16 @@ func (r *PostgresClientInvoiceRepository) UpdateInvoiceStatus(ctx context.Contex
 
 const invoiceColumns = `
 	i.id, i.company_id, COALESCE(i.client_id, ''), COALESCE(c.name, ''),
-	i.invoice_number, i.issue_date, i.due_date, i.status, i.paid_at, i.currency,
+	COALESCE(i.invoice_number, ''), i.issue_date, i.due_date, i.status, i.paid_at, i.currency,
 	COALESCE(i.description, ''), COALESCE(i.trade_type, ''), COALESCE(i.payment_method, ''),
 	i.vat_rate::float8, i.line_items::text,
-	i.subtotal_cents, i.vat_cents, i.total_cents, i.created_at
+	i.subtotal_cents, i.vat_cents, i.total_cents, i.created_at,
+	COALESCE(i.delivery_date, i.issue_date), i.vat_exempt_kor
 `
 
 func scanInvoice(row rowScanner) (*model.Invoice, error) {
 	var i model.Invoice
-	var iDate, dDate, pDate sql.NullString
+	var iDate, dDate, pDate, delDate sql.NullString
 	var status, currency sql.NullString
 	var lineItemsJSON string
 	if err := row.Scan(
@@ -219,6 +226,7 @@ func scanInvoice(row rowScanner) (*model.Invoice, error) {
 		&i.Description, &i.TradeType, &i.PaymentMethod,
 		&i.VatRate, &lineItemsJSON,
 		&i.SubtotalCents, &i.VatAmountCents, &i.TotalCents, &i.CreatedAt,
+		&delDate, &i.VatExemptKOR,
 	); err != nil {
 		return nil, err
 	}
@@ -227,6 +235,9 @@ func scanInvoice(row rowScanner) (*model.Invoice, error) {
 	}
 	if dDate.Valid && len(dDate.String) >= 10 {
 		i.DueDate = dDate.String[:10]
+	}
+	if delDate.Valid && len(delDate.String) >= 10 {
+		i.DeliveryDate = delDate.String[:10]
 	}
 	if pDate.Valid && len(pDate.String) >= 10 {
 		pStr := pDate.String[:10]

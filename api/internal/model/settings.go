@@ -89,8 +89,15 @@ type CompanySettings struct {
 	Website     *string `json:"website"`
 	IBAN        *string `json:"iban"`
 	LogoURL     *string `json:"logo_url"`
+	VatScheme   *string `json:"vat_scheme"` // VatSchemeStandard or VatSchemeKOR
 	UpdatedAt   string  `json:"updated_at"`
 }
+
+// VAT schemes a company can use.
+const (
+	VatSchemeStandard = "standard"
+	VatSchemeKOR      = "kor" // kleineondernemersregeling: no VAT charged
+)
 
 // InvoiceDefaults represents company-wide invoicing numbering and payment rules.
 type InvoiceDefaults struct {
@@ -164,4 +171,3 @@ func DefaultUserPreferences() UserPreferences {
 		},
 	}
 }
-

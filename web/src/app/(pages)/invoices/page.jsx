@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   ServerCrash,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -24,12 +25,13 @@ import { invoiceDisplayStatus } from "@/data/clients";
 import { DEFAULT_LINE_ITEMS, STATUS_FILTERS } from "@/data/invoices";
 import { clientsApi } from "@/lib/api/clients";
 import { invoicesApi } from "@/lib/api/invoices";
+import { settingsApi } from "@/lib/api/settings";
 import { formatDate, getRelativeDueDateLabel } from "@/lib/dateUtils";
 import { formatEuro, parseCurrency } from "@/lib/formatCurrency";
 import { useT } from "@/lib/preferences/PreferencesContext";
 import {
-  CREATE_INVOICE_FIELDS,
   CREATE_INVOICE_STEPS,
+  invoiceFieldsFor,
 } from "@/schemas/invoiceFormSchema";
 
 // Form status → backend status
@@ -46,7 +48,7 @@ function toInvoiceView(inv, today) {
   const status = invoiceDisplayStatus(inv, today);
   return {
     id: inv.id,
-    number: inv.invoice_number,
+    number: inv.invoice_number, // empty for a draft: numbered when sent
     client: inv.client_name || "—",
     tradeType: inv.trade_type || "",
     project: inv.description || "",
@@ -54,6 +56,7 @@ function toInvoiceView(inv, today) {
     dueDate: inv.due_date,
     paidAt: inv.paid_at,
     issued: formatDate(inv.issue_date),
+    delivery: formatDate(inv.delivery_date || inv.issue_date),
     due: formatDate(inv.due_date),
     dueDateRelative:
       status === "Cancelled"
@@ -78,6 +81,9 @@ export default function InvoicesPage() {
   const [loadError, setLoadError] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [markingPaidId, setMarkingPaidId] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
+  // "standard" or "kor": under the KOR the form charges no VAT
+  const [vatScheme, setVatScheme] = useState("standard");
   // "Today" is captured when data loads, never during render (Cache Components
   // would otherwise bake the build date into the prerendered page)
   const [today, setToday] = useState(null);
@@ -93,12 +99,14 @@ export default function InvoicesPage() {
     setLoadError(null);
     try {
       // Clients are only needed to reuse one when creating an invoice
-      const [invoicesRes, clientsRes] = await Promise.all([
+      const [invoicesRes, clientsRes, companyRes] = await Promise.all([
         invoicesApi.list(),
         clientsApi.list().catch(() => ({ clients: [] })),
+        settingsApi.getCompany().catch(() => null),
       ]);
       setApiInvoices(invoicesRes?.invoices ?? []);
       setClients(clientsRes?.clients ?? []);
+      setVatScheme(companyRes?.company?.vat_scheme ?? "standard");
       setToday(toIsoDate(new Date()));
     } catch (err) {
       setLoadError(err);
@@ -115,6 +123,8 @@ export default function InvoicesPage() {
     () => apiInvoices.map((inv) => toInvoiceView(inv, today)),
     [apiInvoices, today],
   );
+  const invoiceFields = useMemo(() => invoiceFieldsFor(vatScheme), [vatScheme]);
+  const numberLabel = (inv) => inv.number || t("invoices.page.draftNumber");
   const selectedInvoiceForInfo =
     invoices.find((inv) => inv.id === selectedInvoiceId) ?? null;
   const setSelectedInvoiceForInfo = (inv) =>
@@ -223,12 +233,19 @@ export default function InvoicesPage() {
 
     try {
       const client = await findOrCreateClient(formData);
+      const status = FORM_STATUS[formData.status] ?? "SENT";
       const { invoice } = await invoicesApi.create({
         client_id: client.id,
-        invoice_number: formData.invoiceNumber?.trim() || undefined,
+        // A draft gets its number when it is sent
+        invoice_number:
+          status === "DRAFT"
+            ? undefined
+            : formData.invoiceNumber?.trim() || undefined,
         due_date: formData.due || undefined,
-        status: FORM_STATUS[formData.status] ?? "SENT",
-        vat_rate: Number.parseFloat(formData.vatRate ?? "21"),
+        delivery_date: formData.deliveryDate || undefined,
+        status,
+        vat_rate:
+          vatScheme === "kor" ? 0 : Number.parseFloat(formData.vatRate ?? "21"),
         trade_type: formData.tradeType || "",
         payment_method: formData.method || "",
         description,
@@ -257,6 +274,41 @@ export default function InvoicesPage() {
     } finally {
       setMarkingPaidId(null);
     }
+  };
+
+  // A draft is checked and gets its invoice number when it is sent
+  const handleSend = async (invoice) => {
+    setSendingId(invoice.id);
+    try {
+      const { invoice: updated } = await invoicesApi.update(invoice.id, {
+        status: "SENT",
+      });
+      setApiInvoices((prev) =>
+        prev.map((inv) => (inv.id === updated.id ? updated : inv)),
+      );
+    } catch (err) {
+      alert(
+        t("invoices.page.sendFailed", {
+          message: missingFieldsText(err) || err.message,
+        }),
+      );
+    } finally {
+      setSendingId(null);
+    }
+  };
+
+  /** The legally required details the backend says are missing, as a list */
+  const missingFieldsText = (err) => {
+    const fields = err?.payload?.missing_fields;
+    if (!Array.isArray(fields) || fields.length === 0) return null;
+    // "company.address" → key invoices.missingFields.company_address
+    const lines = fields.map(
+      (f) => `• ${t(`invoices.missingFields.${f.replaceAll(".", "_")}`)}`,
+    );
+    const hint = fields.some((f) => f.startsWith("company."))
+      ? `\n${t("invoices.page.missingCompanyHint")}`
+      : "";
+    return `${t("invoices.page.missingTitle")}\n${lines.join("\n")}${hint}`;
   };
 
   const openCreateModal = () => {
@@ -525,8 +577,14 @@ export default function InvoicesPage() {
                           <FileText className="size-4" />
                         </div>
                         <div>
-                          <p className="font-bold text-foreground">
-                            {inv.number}
+                          <p
+                            className={
+                              inv.number
+                                ? "font-bold text-foreground"
+                                : "font-bold text-muted-foreground italic"
+                            }
+                          >
+                            {numberLabel(inv)}
                           </p>
                           <p className="text-[10px] text-muted-foreground font-sans">
                             {inv.method}
@@ -614,6 +672,20 @@ export default function InvoicesPage() {
                           </>
                         ) : null}
 
+                        {/* Send a draft: it gets its invoice number now */}
+                        {inv.status === "Draft" && (
+                          <button
+                            type="button"
+                            onClick={() => handleSend(inv)}
+                            disabled={sendingId === inv.id}
+                            className="size-7.5 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary active:scale-90 transition-all cursor-pointer disabled:opacity-50"
+                            title={t("invoices.page.send")}
+                            aria-label={t("invoices.page.send")}
+                          >
+                            <Send className="size-3.5" />
+                          </button>
+                        )}
+
                         {/* View Invoice -> Opens InfoModal */}
                         <button
                           type="button"
@@ -656,7 +728,7 @@ export default function InvoicesPage() {
         description={t("invoices.page.createDescription")}
         icon={<FilePlus2 className="size-5" />}
         steps={CREATE_INVOICE_STEPS}
-        fields={CREATE_INVOICE_FIELDS}
+        fields={invoiceFields}
         submitLabel={t("invoices.page.createSubmit")}
         maxWidth="xl"
         footerNote={t("invoices.page.createFooter")}
@@ -664,13 +736,13 @@ export default function InvoicesPage() {
         {saveError && (
           <p
             role="alert"
-            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+            className="whitespace-pre-line rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
           >
             {t("invoices.page.saveFailed", {
               message:
                 saveError.status === 0
                   ? t("invoices.page.serverUnavailable")
-                  : saveError.message,
+                  : missingFieldsText(saveError) || saveError.message,
             })}
           </p>
         )}
@@ -682,7 +754,7 @@ export default function InvoicesPage() {
           isOpen={Boolean(selectedInvoiceForInfo)}
           onClose={() => setSelectedInvoiceForInfo(null)}
           title={t("invoices.info.title", {
-            id: selectedInvoiceForInfo.number,
+            id: numberLabel(selectedInvoiceForInfo),
           })}
           description={[
             selectedInvoiceForInfo.client,
@@ -707,8 +779,8 @@ export default function InvoicesPage() {
           items={[
             {
               label: t("invoices.info.id"),
-              value: selectedInvoiceForInfo.number,
-              copyable: true,
+              value: numberLabel(selectedInvoiceForInfo),
+              copyable: Boolean(selectedInvoiceForInfo.number),
             },
             {
               label: t("invoices.info.client"),
@@ -736,6 +808,10 @@ export default function InvoicesPage() {
             {
               label: t("invoices.info.issued"),
               value: selectedInvoiceForInfo.issued,
+            },
+            {
+              label: t("invoices.info.delivery"),
+              value: selectedInvoiceForInfo.delivery,
             },
             {
               label: t("invoices.info.due"),

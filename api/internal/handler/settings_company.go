@@ -54,7 +54,8 @@ func (h *Handler) UpdateCompany(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, service.ErrInvalidKVK),
 			errors.Is(err, service.ErrInvalidVAT),
 			errors.Is(err, service.ErrInvalidPostalCode),
-			errors.Is(err, service.ErrInvalidIBAN):
+			errors.Is(err, service.ErrInvalidIBAN),
+			errors.Is(err, service.ErrInvalidVatScheme):
 			h.WriteError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
 			h.logger.Error("failed to update company settings", "err", err, "company_id", user.CompanyID)
@@ -172,4 +173,3 @@ func (h *Handler) GetLogo(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, file)
 }
-

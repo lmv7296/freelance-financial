@@ -62,11 +62,12 @@ type Invoice struct {
 	CompanyID      string            `json:"-"`
 	ClientID       string            `json:"client_id"`
 	ClientName     string            `json:"client_name,omitempty"`
-	InvoiceNumber  string            `json:"invoice_number"`
-	IssueDate      string            `json:"issue_date,omitempty"` // YYYY-MM-DD
-	DueDate        string            `json:"due_date,omitempty"`   // YYYY-MM-DD
-	Status         string            `json:"status"`               // DRAFT, SENT, PAID, CANCELLED
-	PaidAt         *string           `json:"paid_at,omitempty"`    // YYYY-MM-DD
+	InvoiceNumber  string            `json:"invoice_number"`          // empty for a draft: numbered when sent
+	IssueDate      string            `json:"issue_date,omitempty"`    // YYYY-MM-DD
+	DeliveryDate   string            `json:"delivery_date,omitempty"` // YYYY-MM-DD, "Datum werkzaamheden"
+	DueDate        string            `json:"due_date,omitempty"`      // YYYY-MM-DD
+	Status         string            `json:"status"`                  // DRAFT, SENT, PAID, CANCELLED
+	PaidAt         *string           `json:"paid_at,omitempty"`       // YYYY-MM-DD
 	Currency       string            `json:"currency,omitempty"`
 	Description    string            `json:"description,omitempty"`
 	TradeType      string            `json:"trade_type,omitempty"`
@@ -76,6 +77,7 @@ type Invoice struct {
 	VatRate        float64           `json:"vat_rate,omitempty"`
 	VatAmountCents int64             `json:"vat_amount_cents,omitempty"`
 	TotalCents     int64             `json:"total_cents,omitempty"`
+	VatExemptKOR   bool              `json:"vat_exempt_kor"` // issued under the KOR: no VAT charged
 	CreatedAt      time.Time         `json:"-"`
 }
 
@@ -83,14 +85,15 @@ type Invoice struct {
 // Totals are always calculated by the server from the line items.
 type CreateInvoiceRequest struct {
 	ClientID      string            `json:"client_id"`
-	InvoiceNumber string            `json:"invoice_number"` // empty: next number from the invoice settings
+	InvoiceNumber string            `json:"invoice_number"` // empty: next number from the invoice settings; must be empty for a draft
 	IssueDate     string            `json:"issue_date"`     // empty: today
+	DeliveryDate  string            `json:"delivery_date"`  // empty: the issue date
 	DueDate       string            `json:"due_date"`       // empty: issue date + payment term
 	Status        string            `json:"status"`         // DRAFT, SENT (default) or PAID
 	Description   string            `json:"description"`
 	TradeType     string            `json:"trade_type"`
 	PaymentMethod string            `json:"payment_method"`
-	VatRate       *float64          `json:"vat_rate"` // nil: default rate from the invoice settings
+	VatRate       *float64          `json:"vat_rate"` // nil: default rate from the invoice settings (0 under the KOR)
 	LineItems     []InvoiceLineItem `json:"line_items"`
 }
 

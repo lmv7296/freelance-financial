@@ -31,9 +31,9 @@ func setupTestApp() (*http.ServeMux, service.AuthService, string, string) {
 
 	authSvc := service.NewAuthService(userRepo, sessionRepo, companyRepo, settingsRepo, taxVaultRepo, service.NewLoggingEmailSender(logger))
 	generalSvc := service.New(generalRepo)
-	settingsSvc := service.NewSettingsService(settingsRepo, clientRepo)
+	settingsSvc := service.NewSettingsService(settingsRepo, clientRepo, taxVaultRepo)
 	expenseSvc := service.NewExpenseService(expenseRepo, clientRepo)
-	clientInvSvc := service.NewClientInvoiceService(clientRepo, settingsRepo)
+	clientInvSvc := service.NewClientInvoiceService(clientRepo, settingsRepo, taxVaultRepo)
 	taxVaultSvc := tax.NewTaxVaultService(taxVaultRepo, expenseRepo, clientRepo)
 	reportSvc := report.NewReportService(companyRepo, clientRepo, expenseRepo, taxVaultRepo)
 	extractor := service.NewDefaultReceiptExtractor()

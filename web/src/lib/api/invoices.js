@@ -3,21 +3,25 @@ import { apiRequest } from "./client";
 
 /**
  * Newest first (by issue date). Amounts are in cents; dates are YYYY-MM-DD.
+ * A draft has an empty invoice_number: it gets one when its status becomes SENT
+ * or PAID. Sending fails with 422 and `missing_fields` (in the error's payload)
+ * while legally required details are missing.
  *
  * @typedef {{ description: string; quantity: number; unit_price_cents: number; total_cents?: number }} InvoiceLineItem
  *
  * @typedef {{
  *   id: string; invoice_number: string; client_id: string; client_name?: string;
- *   issue_date?: string; due_date?: string; paid_at?: string; currency?: string;
+ *   issue_date?: string; delivery_date?: string; due_date?: string; paid_at?: string; currency?: string;
  *   status: "DRAFT" | "SENT" | "PAID" | "CANCELLED";
  *   description?: string; trade_type?: string; payment_method?: string;
  *   line_items: InvoiceLineItem[]; vat_rate?: number;
  *   subtotal_cents?: number; vat_amount_cents?: number; total_cents?: number;
+ *   vat_exempt_kor: boolean;
  * }} Invoice
  *
  * @typedef {{
  *   client_id: string; line_items: InvoiceLineItem[];
- *   invoice_number?: string; issue_date?: string; due_date?: string;
+ *   invoice_number?: string; issue_date?: string; delivery_date?: string; due_date?: string;
  *   status?: "DRAFT" | "SENT" | "PAID"; vat_rate?: number;
  *   description?: string; trade_type?: string; payment_method?: string;
  * }} CreateInvoiceInput

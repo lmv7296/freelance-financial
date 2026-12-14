@@ -101,6 +101,12 @@
       "kvk": "KvK number",
       "vatNumber": "VAT ID (btw-id)",
       "vatNumberHint": "Your VAT ID for invoices, not your VAT tax number.",
+      "vatScheme": "VAT scheme",
+      "vatSchemeStandard": "Standard: I charge VAT",
+      "vatSchemeKor": "Small business scheme (KOR): I don't charge VAT",
+      "vatSchemeHint": "Only choose the KOR once the Belastingdienst has confirmed your registration.",
+      "vatSchemeKorHint": "Your invoices get 0% VAT and a note that you're under the KOR. A VAT ID is then not required on your invoice.",
+      "vatNumberHintKor": "Not required under the KOR. Fill it in if you still want it on your invoice.",
       "street": "Street and number",
       "postalCode": "Postal code",
       "city": "City",
@@ -1091,7 +1097,21 @@
       "retry": "Try again",
       "emptyTitle": "No invoices yet",
       "emptyText": "Create your first invoice with 'New invoice'.",
-      "saveFailed": "Could not save the invoice: {message}"
+      "saveFailed": "Could not save the invoice: {message}",
+      "draftNumber": "Draft",
+      "send": "Send (gets an invoice number)",
+      "sendFailed": "Sending failed: {message}",
+      "missingTitle": "These details must be on an invoice and are still missing:",
+      "missingCompanyHint": "Add your company details under Settings → Company details."
+    },
+    "missingFields": {
+      "company_name": "Your company name",
+      "company_address": "Your company address (street, postal code and city)",
+      "company_kvk_number": "Your KvK number",
+      "company_vat_number": "Your VAT ID (or choose the KOR in your company details)",
+      "client_name": "The client's name",
+      "client_address": "The client's address",
+      "line_items_description": "A description on every invoice line"
     },
     "info": {
       "title": "Invoice {id}",
@@ -1103,6 +1123,7 @@
       "total": "Total amount",
       "method": "Payment method",
       "issued": "Invoice date",
+      "delivery": "Date of work",
       "due": "Due date",
       "timing": "Status",
       "description": "Description",
@@ -1173,7 +1194,12 @@
       "labour": "Labour hours on site",
       "materials": "Materials and consumables"
     },
-    "invoiceNumberAuto": "Leave empty to use the next number from your settings."
+    "invoiceNumberAuto": "Leave empty to use the next number from your settings.",
+    "invoiceNumberDraft": "A draft only gets an invoice number when you send it, so your numbering has no gaps.",
+    "deliveryDate": "Date of work",
+    "deliveryDateHint": "When you did the work or delivered the goods. Usually the same day as the invoice date.",
+    "vatKor": "VAT",
+    "vatKorNote": "No VAT: you're under the small business scheme (KOR). This is also stated on the invoice."
   },
   "lineItems": {
     "title": "Work and materials",
@@ -1219,6 +1245,9 @@
     "vat": "VAT: {number}",
     "invoiceNumber": "Invoice {number}",
     "invoiceDate": "Invoice date:",
+    "deliveryDate": "Date of work:",
+    "draftNumber": "Draft",
+    "korNote": "Exempt from VAT under the small business scheme (KOR).",
     "dueDate": "Due date:",
     "billedTo": "Billed to:",
     "attention": "Attn. {name}",

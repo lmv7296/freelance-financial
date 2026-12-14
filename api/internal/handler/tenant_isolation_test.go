@@ -50,9 +50,9 @@ type isolationRepos struct {
 func buildIsolationMux(r isolationRepos) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	authSvc := service.NewAuthService(r.user, r.session, r.company, r.settings, r.taxVault, service.NewLoggingEmailSender(logger))
-	settingsSvc := service.NewSettingsService(r.settings, r.client)
+	settingsSvc := service.NewSettingsService(r.settings, r.client, r.taxVault)
 	expenseSvc := service.NewExpenseService(r.expense, r.client)
-	clientInvSvc := service.NewClientInvoiceService(r.client, r.settings)
+	clientInvSvc := service.NewClientInvoiceService(r.client, r.settings, r.taxVault)
 	taxVaultSvc := tax.NewTaxVaultService(r.taxVault, r.expense, r.client)
 	reportSvc := report.NewReportService(r.company, r.client, r.expense, r.taxVault)
 	whatsAppSvc := service.NewWhatsAppService(r.settings, expenseSvc, service.NewDefaultReceiptExtractor(), logger)
@@ -127,6 +127,7 @@ func runTenantIsolationScenario(t *testing.T, mux http.Handler) {
 	}
 
 	// --- Company A creates one of everything -------------------------------
+	completeCompany(t, mux, tokenA, "standard")
 	companyName := "Bedrijf " + marker
 	must(doJSON(t, mux, http.MethodPatch, "/api/v1/settings/company", tokenA,
 		model.CompanySettings{CompanyName: &companyName}), http.StatusOK, "company settings")
@@ -141,7 +142,7 @@ func runTenantIsolationScenario(t *testing.T, mux http.Handler) {
 		},
 	}), http.StatusOK, "lists")
 
-	client := createClient(t, mux, tokenA, map[string]any{"name": "Klant " + marker})
+	client := createClient(t, mux, tokenA, map[string]any{"name": "Klant " + marker, "address_line1": "Straat " + marker})
 
 	rr := doJSON(t, mux, http.MethodPost, "/api/v1/invoices", tokenA, map[string]any{
 		"client_id":   client.ID,

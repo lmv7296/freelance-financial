@@ -26,9 +26,11 @@ func TestCreateInvoice_ConcurrentDuplicateNumberIsReported(t *testing.T) {
 
 	memRepo := repository.NewMemoryClientInvoiceRepository()
 	clientRepo := staleListRepo{memRepo}
-	svc := service.NewClientInvoiceService(clientRepo, repository.NewMemorySettingsRepository())
+	settingsRepo := repository.NewMemorySettingsRepository()
+	svc := service.NewClientInvoiceService(clientRepo, settingsRepo, nil)
+	completeCompanySettings(t, settingsRepo, companyID)
 
-	client := &model.Client{ID: "cli_race", CompanyID: companyID, Name: "Jansen Bouw"}
+	client := &model.Client{ID: "cli_race", CompanyID: companyID, Name: "Jansen Bouw", AddressLine1: "Dorpsstraat 1"}
 	if err := memRepo.CreateClient(ctx, client); err != nil {
 		t.Fatalf("create client: %v", err)
 	}
@@ -47,5 +49,18 @@ func TestCreateInvoice_ConcurrentDuplicateNumberIsReported(t *testing.T) {
 	_, err := svc.CreateInvoice(ctx, companyID, req("inv-2026-0001"))
 	if !errors.Is(err, service.ErrInvoiceNumberTaken) {
 		t.Fatalf("expected ErrInvoiceNumberTaken, got %v", err)
+	}
+}
+
+// completeCompanySettings stores the company details the law requires on an invoice.
+func completeCompanySettings(t *testing.T, repo repository.SettingsRepository, companyID string) {
+	t.Helper()
+	str := func(s string) *string { return &s }
+	err := repo.UpdateCompanySettings(context.Background(), companyID, &model.CompanySettings{
+		CompanyName: str("Jansen Installatie"), Street: str("Dorpsstraat 2"), PostalCode: str("1234AB"),
+		City: str("Utrecht"), KVKNumber: str("12345678"), VATNumber: str("NL123456789B01"),
+	})
+	if err != nil {
+		t.Fatalf("complete company settings: %v", err)
 	}
 }

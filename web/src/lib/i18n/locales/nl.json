@@ -101,6 +101,12 @@
       "kvk": "KvK-nummer",
       "vatNumber": "Btw-identificatienummer",
       "vatNumberHint": "Dit is je btw-id voor facturen, niet je omzetbelastingnummer.",
+      "vatScheme": "Btw-regeling",
+      "vatSchemeStandard": "Standaard: ik reken btw",
+      "vatSchemeKor": "Kleineondernemersregeling (KOR): ik reken geen btw",
+      "vatSchemeHint": "Kies de KOR alleen als de Belastingdienst je aanmelding heeft bevestigd.",
+      "vatSchemeKorHint": "Je facturen krijgen 0% btw en de vermelding dat je onder de KOR valt. Een btw-id is dan niet verplicht op je factuur.",
+      "vatNumberHintKor": "Niet verplicht onder de KOR. Vul het in als je het wel op je factuur wilt.",
       "street": "Straat en huisnummer",
       "postalCode": "Postcode",
       "city": "Plaats",
@@ -1091,7 +1097,21 @@
       "retry": "Opnieuw proberen",
       "emptyTitle": "Nog geen facturen",
       "emptyText": "Maak je eerste factuur met 'Nieuwe factuur'.",
-      "saveFailed": "Factuur opslaan mislukt: {message}"
+      "saveFailed": "Factuur opslaan mislukt: {message}",
+      "draftNumber": "Concept",
+      "send": "Versturen (krijgt een factuurnummer)",
+      "sendFailed": "Versturen mislukt: {message}",
+      "missingTitle": "Deze gegevens moeten op een factuur staan en ontbreken nog:",
+      "missingCompanyHint": "Bedrijfsgegevens vul je aan via Instellingen → Bedrijfsgegevens."
+    },
+    "missingFields": {
+      "company_name": "Je bedrijfsnaam",
+      "company_address": "Je bedrijfsadres (straat, postcode en plaats)",
+      "company_kvk_number": "Je KvK-nummer",
+      "company_vat_number": "Je btw-identificatienummer (of kies de KOR in je bedrijfsgegevens)",
+      "client_name": "De naam van de klant",
+      "client_address": "Het adres van de klant",
+      "line_items_description": "Een omschrijving op elke factuurregel"
     },
     "info": {
       "title": "Factuur {id}",
@@ -1103,6 +1123,7 @@
       "total": "Totaalbedrag",
       "method": "Betaalwijze",
       "issued": "Factuurdatum",
+      "delivery": "Datum werkzaamheden",
       "due": "Vervaldatum",
       "timing": "Status",
       "description": "Omschrijving",
@@ -1173,7 +1194,12 @@
       "labour": "Arbeidsuren op locatie",
       "materials": "Materialen en kleinverbruik"
     },
-    "invoiceNumberAuto": "Laat leeg voor het volgende nummer uit je instellingen."
+    "invoiceNumberAuto": "Laat leeg voor het volgende nummer uit je instellingen.",
+    "invoiceNumberDraft": "Een concept krijgt pas een factuurnummer als je het verstuurt, zodat er geen gaten in je nummering komen.",
+    "deliveryDate": "Datum werkzaamheden",
+    "deliveryDateHint": "Wanneer je het werk deed of de spullen leverde. Meestal dezelfde dag als de factuurdatum.",
+    "vatKor": "Btw",
+    "vatKorNote": "Geen btw: je valt onder de kleineondernemersregeling (KOR). Dit staat ook op de factuur."
   },
   "lineItems": {
     "title": "Werkzaamheden en materialen",
@@ -1219,6 +1245,9 @@
     "vat": "Btw: {number}",
     "invoiceNumber": "Factuur {number}",
     "invoiceDate": "Factuurdatum:",
+    "deliveryDate": "Datum werkzaamheden:",
+    "draftNumber": "Concept",
+    "korNote": "Vrijgesteld van omzetbelasting op grond van de kleineondernemersregeling (KOR).",
     "dueDate": "Vervaldatum:",
     "billedTo": "Factuur aan:",
     "attention": "T.a.v. {name}",
