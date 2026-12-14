@@ -39,12 +39,17 @@ In development, leave `TRUSTED_PROXIES` empty.
 cp api/.env.example api/.env
 cp web/.env.local.example web/.env.local
 make db-up
+make migrate
 make dev
 ```
 
 Then open http://localhost:3000.
 
-Database migrations are in [`api/migrations`](api/migrations) and are applied by hand.
+Database migrations are in [`api/migrations`](api/migrations) and run with [goose](https://github.com/pressly/goose) through `make migrate` (`go run ./cmd/migrate up` in `api/`). `make migrate` builds an empty database from scratch and applies only what hasn't run yet.
+
+**Database created before December 2026?** It has the tables but no migration history. Run `make migrate-baseline` once: it only records that the baseline is in place and changes no tables or data. Then run `make migrate`.
+
+To add a migration, create the next numbered file in `api/migrations`, e.g. `00003_add_delivery_date.sql`, with `-- +goose Up` and `-- +goose Down` sections. The old hand-run files are kept in `api/migrations/legacy` for reference only.
 
 ## Common commands
 
@@ -52,6 +57,7 @@ Database migrations are in [`api/migrations`](api/migrations) and are applied by
 |---|---|
 | `make dev` | Web + API together |
 | `make dev-web` / `make dev-api` | One of them |
+| `make migrate` | Apply pending database migrations (`make migrate-status` to see what ran) |
 | `make test` | Go tests, frontend lint and translation check |
 | `make build` | API binary + web production build |
 

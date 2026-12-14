@@ -1,4 +1,4 @@
-.PHONY: run dev build test test-cover audit clean db-up db-down db-logs help
+.PHONY: run dev build test test-cover audit clean db-up db-down db-logs migrate migrate-status migrate-down migrate-baseline help
 
 # Detect Go binary location
 GO ?= $(shell which go 2>/dev/null || which /usr/local/go/bin/go 2>/dev/null || echo go)
@@ -18,6 +18,10 @@ help:
 	@echo "  make db-up      - Start Postgres and Adminer containers in background"
 	@echo "  make db-down    - Stop database containers"
 	@echo "  make db-logs    - Follow database container logs"
+	@echo "  make migrate    - Apply pending database migrations"
+	@echo "  make migrate-status   - Show which migrations have run"
+	@echo "  make migrate-down     - Roll back the latest migration"
+	@echo "  make migrate-baseline - Mark a database from before the migration tool as migrated (once)"
 	@echo "  make clean      - Remove compiled binaries and test artifacts"
 
 run:
@@ -57,6 +61,18 @@ db-down:
 
 db-logs:
 	docker compose logs -f
+
+migrate:
+	$(GO) run ./cmd/migrate up
+
+migrate-status:
+	$(GO) run ./cmd/migrate status
+
+migrate-down:
+	$(GO) run ./cmd/migrate down
+
+migrate-baseline:
+	$(GO) run ./cmd/migrate baseline
 
 clean:
 	rm -rf bin/ cover.out

@@ -1,4 +1,4 @@
-.PHONY: help dev dev-web dev-api db-up db-down test lint build
+.PHONY: help dev dev-web dev-api db-up db-down migrate migrate-status migrate-baseline test lint build
 
 help:
 	@echo "make dev      - Run the web app and the API together (http://localhost:3000)"
@@ -6,6 +6,7 @@ help:
 	@echo "make dev-api  - Run only the Go API (api/, port 8085)"
 	@echo "make db-up    - Start Postgres + Adminer (Docker)"
 	@echo "make db-down  - Stop the database containers"
+	@echo "make migrate  - Apply pending database migrations (also migrate-status, migrate-baseline)"
 	@echo "make test     - Go tests + frontend lint and translation check"
 	@echo "make build    - Build the API binary and the web app"
 
@@ -24,6 +25,15 @@ db-up:
 
 db-down:
 	$(MAKE) -C api db-down
+
+migrate:
+	$(MAKE) -C api migrate
+
+migrate-status:
+	$(MAKE) -C api migrate-status
+
+migrate-baseline:
+	$(MAKE) -C api migrate-baseline
 
 test:
 	cd api && go test ./...
