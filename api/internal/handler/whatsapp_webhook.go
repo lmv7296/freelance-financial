@@ -3,6 +3,7 @@ package handler
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -14,11 +15,12 @@ import (
 )
 
 // verifyWebhookSignature validates incoming payload HMAC against WHATSAPP_WEBHOOK_SECRET.
+// Without a configured secret nothing can be verified, so every request is refused:
+// otherwise anyone could post receipts into a company's expenses.
 func verifyWebhookSignature(r *http.Request, body []byte) bool {
 	secret := os.Getenv("WHATSAPP_WEBHOOK_SECRET")
 	if secret == "" {
-		// If in development or not configured, allow fallback without blocking local testing
-		return true
+		return false
 	}
 
 	sigHeader := r.Header.Get("X-Hub-Signature-256")
@@ -45,7 +47,8 @@ func (h *Handler) WhatsAppWebhook(w http.ResponseWriter, r *http.Request) {
 
 		expectedToken := os.Getenv("WHATSAPP_VERIFY_TOKEN")
 		if mode == "subscribe" && challenge != "" {
-			if expectedToken != "" && verifyToken != expectedToken {
+			// Without a configured token any caller could complete the handshake.
+			if expectedToken == "" || subtle.ConstantTimeCompare([]byte(verifyToken), []byte(expectedToken)) != 1 {
 				h.WriteError(w, http.StatusForbidden, "Invalid verify token")
 				return
 			}

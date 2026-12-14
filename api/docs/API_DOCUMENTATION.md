@@ -129,8 +129,8 @@ Six SQL migration files are located in `/migrations/` and have been applied to P
 | | `POST` | `/api/v1/tax-vault/exports` | `CreateTaxExportRequest` | `202` `{"export": TaxExport}` | Starts background generation of tax package |
 | **Reports** | `GET` | `/api/v1/reports/options` | None | `200` `ReportOptions` | Available reports, supported formats, and active tax years |
 | | `GET` | `/api/v1/reports/{key}` | Query: `format`, `from`, `to`, `lang` | `200` File stream (PDF / Excel) | Downloads on-the-fly generated business report |
-| **Webhooks** | `GET` | `/api/v1/webhooks/whatsapp` | Query: `hub.mode`, `hub.challenge` | `200` Plaintext challenge string | WhatsApp / Meta webhook verification handshake |
-| | `POST` | `/api/v1/webhooks/whatsapp` | `WhatsAppWebhookMessage` | `202` `{"status":"processing", ...}` | Inbound receipt image processing via OCR |
+| **Webhooks** | `GET` | `/api/v1/webhooks/whatsapp` | Query: `hub.mode`, `hub.challenge`, `hub.verify_token` | `200` Plaintext challenge string, `403` if the token doesn't match `WHATSAPP_VERIFY_TOKEN` (or it is unset) | WhatsApp / Meta webhook verification handshake |
+| | `POST` | `/api/v1/webhooks/whatsapp` | `WhatsAppWebhookMessage` + header `X-Hub-Signature-256` | `202` `{"status":"processing", ...}`, `401` if the signature doesn't match `WHATSAPP_WEBHOOK_SECRET` (or it is unset) | Inbound receipt image processing via OCR |
 
 ---
 
