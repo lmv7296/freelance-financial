@@ -157,7 +157,7 @@ func TestBuildProfitLossData_FiltersCorrectly(t *testing.T) {
 		},
 	}
 
-	data := report.BuildProfitLossData(p, invoices, expenses)
+	data := report.BuildProfitLossData(p, invoices, expenses, false)
 
 	if data.RevenueExclVatCents != 100000 {
 		t.Errorf("expected revenue excl vat 100000, got %d", data.RevenueExclVatCents)
@@ -167,6 +167,16 @@ func TestBuildProfitLossData_FiltersCorrectly(t *testing.T) {
 	}
 	if data.NetResultCents != 80000 { // €1000 - €200 = €800
 		t.Errorf("expected net result 80000, got %d", data.NetResultCents)
+	}
+
+	// Under the KOR the VAT on expenses can't be reclaimed, so it is a cost:
+	// the €242 receipt counts in full and no VAT is left to reclaim.
+	kor := report.BuildProfitLossData(p, invoices, expenses, true)
+	if kor.TotalCostsExclVatCents != 24200 || kor.TotalCostsVatCents != 0 {
+		t.Errorf("KOR: expected costs 24200 with 0 VAT, got %d and %d", kor.TotalCostsExclVatCents, kor.TotalCostsVatCents)
+	}
+	if kor.NetResultCents != 75800 { // €1000 - €242
+		t.Errorf("KOR: expected net result 75800, got %d", kor.NetResultCents)
 	}
 	if data.UnreviewedExpensesCount != 1 {
 		t.Errorf("expected 1 unreviewed expense, got %d", data.UnreviewedExpensesCount)

@@ -91,11 +91,9 @@ func (s *TaxVaultService) GetOverview(ctx context.Context, companyID string, yea
 		if exp.ReceiptDate != nil && len(*exp.ReceiptDate) >= 4 && (*exp.ReceiptDate)[:4] == fmt.Sprintf("%04d", year) {
 			if exp.Status == model.ExpenseStatusApproved {
 				approvedExpenses = append(approvedExpenses, exp)
-				if exp.SubtotalAmount != nil {
-					expExclVatCents += int64(math.Round(*exp.SubtotalAmount * 100))
-				} else {
-					expExclVatCents += int64(math.Round(exp.TotalAmount * 100))
-				}
+				// Under the KOR the VAT paid can't be reclaimed, so it is a cost too
+				net, _ := exp.CostCents(profile.UsesKOR)
+				expExclVatCents += net
 			} else if exp.Status == model.ExpenseStatusNeedsReview {
 				unreviewedCount++
 			}

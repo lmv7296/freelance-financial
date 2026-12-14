@@ -146,3 +146,47 @@ func TestOverview_IgnoresDraftAndCancelledInvoices(t *testing.T) {
 		t.Fatalf("expected revenue €2000 from sent+paid invoices, got €%.2f", overview.Totals.RevenueExclVat)
 	}
 }
+
+// Under the KOR the VAT on a receipt can't be reclaimed, so the whole receipt
+// is a cost: a €121 laptop (€100 + €21 VAT) counts as €121, not €100.
+func TestOverview_KORExpensesCountIncludingVAT(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		usesKOR   bool
+		wantCosts float64
+	}{
+		{"standard", false, 100},
+		{"kor", true, 121},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			vaultRepo := repository.NewMemoryTaxVaultRepository()
+			expenseRepo := repository.NewMemoryExpenseRepository(t.TempDir())
+			service := tax.NewTaxVaultService(vaultRepo, expenseRepo, repository.NewMemoryClientInvoiceRepository())
+
+			profile := model.DefaultTaxProfile()
+			profile.UsesKOR = tc.usesKOR
+			if _, err := service.UpdateTaxProfile(ctx, "comp", profile); err != nil {
+				t.Fatalf("update profile: %v", err)
+			}
+			date, sub, vat := "2026-03-01", 100.0, 21.0
+			if err := expenseRepo.Create(ctx, &model.Expense{
+				ID: "exp-laptop", CompanyID: "comp", ReceiptDate: &date, Status: model.ExpenseStatusApproved,
+				SubtotalAmount: &sub, VatAmount: &vat, TotalAmount: 121, Currency: "EUR",
+			}); err != nil {
+				t.Fatalf("create expense: %v", err)
+			}
+
+			overview, err := service.GetOverview(ctx, "comp", 2026)
+			if err != nil {
+				t.Fatalf("get overview: %v", err)
+			}
+			if overview.Totals.ExpensesExclVat != tc.wantCosts {
+				t.Errorf("costs = %v, want %v", overview.Totals.ExpensesExclVat, tc.wantCosts)
+			}
+			if overview.Totals.Profit != -tc.wantCosts {
+				t.Errorf("profit = %v, want %v", overview.Totals.Profit, -tc.wantCosts)
+			}
+		})
+	}
+}

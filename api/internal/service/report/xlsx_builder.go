@@ -144,6 +144,12 @@ func (b *XLSXBuilder) BuildProfitLossXLSX(data *ProfitLossData) ([]byte, error) 
 		costsLabel = "Costs (excl. VAT)"
 		resLabel = "Net Result"
 	}
+	if data.UsesKOR {
+		costsLabel = "Kosten (incl. btw, KOR)"
+		if b.lang == "en" {
+			costsLabel = "Costs (incl. VAT, KOR)"
+		}
+	}
 
 	_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", row), revLabel)
 	_ = f.SetCellValue(sheet, fmt.Sprintf("B%d", row), float64(data.RevenueExclVatCents)/100.0)

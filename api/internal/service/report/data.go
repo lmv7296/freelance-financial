@@ -31,6 +31,7 @@ type ClientRevenueItem struct {
 
 type ProfitLossData struct {
 	Period                  *PeriodInfo
+	UsesKOR                 bool // costs include the VAT paid, which can't be reclaimed
 	RevenueInvoices         []*model.Invoice
 	RevenueExclVatCents     int64
 	RevenueVatCents         int64
@@ -91,13 +92,16 @@ type ExpensesReportData struct {
 }
 
 // BuildProfitLossData aggregates revenue and approved expenses for profit & loss.
+// usesKOR: the company is under the KOR, so VAT on expenses counts as cost.
 func BuildProfitLossData(
 	period *PeriodInfo,
 	invoices []*model.Invoice,
 	expenses []*model.Expense,
+	usesKOR bool,
 ) *ProfitLossData {
 	data := &ProfitLossData{
-		Period: period,
+		Period:  period,
+		UsesKOR: usesKOR,
 	}
 
 	// 1. Process Invoices in period (IssueDate within from and to, not DRAFT and not CANCELLED)
@@ -159,16 +163,8 @@ func BuildProfitLossData(
 		}
 		item.Count++
 
-		var netCents int64
-		if exp.SubtotalAmount != nil {
-			netCents = int64(math.Round(*exp.SubtotalAmount * 100))
-		} else {
-			netCents = int64(math.Round(exp.TotalAmount * 100))
-		}
-		var vatCents int64
-		if exp.VatAmount != nil {
-			vatCents = int64(math.Round(*exp.VatAmount * 100))
-		}
+		// Under the KOR the VAT paid can't be reclaimed, so it is part of the cost
+		netCents, vatCents := exp.CostCents(usesKOR)
 		totalCents := int64(math.Round(exp.TotalAmount * 100))
 
 		item.NetCents += netCents

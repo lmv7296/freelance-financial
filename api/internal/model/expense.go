@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"time"
 )
 
@@ -108,3 +109,23 @@ type UpdateExpenseRequest struct {
 	RejectionReason *string            `json:"rejection_reason"`
 }
 
+
+// CostCents returns the part of the expense that counts as a business cost,
+// and the VAT on it that can be reclaimed, in cents. Normally that is the
+// amount excluding VAT plus the VAT. Under the KOR no VAT can be reclaimed, so
+// the VAT paid is part of the cost: the whole receipt counts and vat is 0.
+func (e *Expense) CostCents(usesKOR bool) (net, vat int64) {
+	total := int64(math.Round(e.TotalAmount * 100))
+	if usesKOR {
+		return total, 0
+	}
+	if e.SubtotalAmount != nil {
+		net = int64(math.Round(*e.SubtotalAmount * 100))
+	} else {
+		net = total
+	}
+	if e.VatAmount != nil {
+		vat = int64(math.Round(*e.VatAmount * 100))
+	}
+	return net, vat
+}

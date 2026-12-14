@@ -181,7 +181,7 @@ func (s *reportService) GenerateReport(
 
 	switch params.Key {
 	case model.ReportKeyProfitLoss:
-		data := BuildProfitLossData(period, invoices, expenses)
+		data := BuildProfitLossData(period, invoices, expenses, s.usesKOR(ctx, companyID))
 		if params.Format == model.ReportFormatPDF {
 			fileBytes, err = pdfBuilder.BuildProfitLossPDF(data)
 		} else {
@@ -221,6 +221,16 @@ func (s *reportService) GenerateReport(
 	}
 
 	return filename, contentType, fileBytes, nil
+}
+
+// usesKOR reports whether the company is under the KOR. Without a tax
+// profile the standard VAT rules apply.
+func (s *reportService) usesKOR(ctx context.Context, companyID string) bool {
+	if s.taxVaultRepo == nil {
+		return false
+	}
+	profile, err := s.taxVaultRepo.GetTaxProfile(ctx, companyID)
+	return err == nil && profile != nil && profile.UsesKOR
 }
 
 func (s *reportService) buildVatSummaryData(
