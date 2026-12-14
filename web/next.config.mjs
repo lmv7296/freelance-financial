@@ -1,12 +1,29 @@
+import { networkInterfaces } from "node:os";
+
+// Opening the dev server through the LAN address (e.g. on a phone) only works if that
+// host is allowed: otherwise Next.js blocks the /_next scripts, the page never
+// hydrates, and buttons, login and data loading silently do nothing. The LAN IP
+// changes over time, so allow this machine's current IPv4 addresses instead of a
+// fixed one. Extra hosts (e.g. a tunnel) go in DEV_ALLOWED_ORIGINS, comma-separated.
+function devAllowedOrigins() {
+  const lanAddresses = Object.values(networkInterfaces())
+    .flat()
+    .filter((iface) => iface && iface.family === "IPv4" && !iface.internal)
+    .map((iface) => iface.address);
+  const extra = (process.env.DEV_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
+  return [...new Set([...lanAddresses, ...extra])];
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
-  // Opening the dev server through the LAN address (e.g. on a phone) needs this,
-  // otherwise hot reload (/_next/hmr) is blocked. Update it if the IP changes.
-  allowedDevOrigins: ["192.168.0.102"],
+  allowedDevOrigins: devAllowedOrigins(),
   experimental: {
     agentUpgrade: "security",
     // The app pages are client components behind a browser-side login check, so the
