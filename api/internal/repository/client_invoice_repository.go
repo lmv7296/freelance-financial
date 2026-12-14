@@ -29,7 +29,9 @@ type ClientInvoiceRepository interface {
 	ListInvoices(ctx context.Context, companyID string, clientID *string) ([]*model.Invoice, error)
 	GetInvoiceByID(ctx context.Context, companyID, invoiceID string) (*model.Invoice, error)
 	CreateInvoice(ctx context.Context, invoice *model.Invoice) error
-	// UpdateInvoiceStatus saves the lifecycle fields: status, due_date and paid_at.
+	// UpdateInvoiceStatus saves the lifecycle fields: status, due_date, paid_at,
+	// and the invoice number a draft gets when it is sent. Returns
+	// ErrDuplicateInvoiceNumber when that number is already in use.
 	UpdateInvoiceStatus(ctx context.Context, invoice *model.Invoice) error
 }
 
@@ -105,10 +107,28 @@ func (r *MemoryClientInvoiceRepository) UpdateInvoiceStatus(ctx context.Context,
 	if !ok || existing.CompanyID != invoice.CompanyID {
 		return ErrInvoiceNotFound
 	}
+	if r.numberTaken(invoice.CompanyID, invoice.ID, invoice.InvoiceNumber) {
+		return ErrDuplicateInvoiceNumber
+	}
 	existing.Status = invoice.Status
 	existing.DueDate = invoice.DueDate
 	existing.PaidAt = invoice.PaidAt
+	existing.InvoiceNumber = invoice.InvoiceNumber
 	return nil
+}
+
+// numberTaken mirrors the unique index on (company_id, lower(invoice_number)):
+// drafts have no number, and any number of them may exist. Caller holds r.mu.
+func (r *MemoryClientInvoiceRepository) numberTaken(companyID, invoiceID, number string) bool {
+	if number == "" {
+		return false
+	}
+	for _, inv := range r.invoices {
+		if inv.ID != invoiceID && inv.CompanyID == companyID && strings.EqualFold(inv.InvoiceNumber, number) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *MemoryClientInvoiceRepository) ListInvoices(ctx context.Context, companyID string, clientID *string) ([]*model.Invoice, error) {
@@ -183,13 +203,9 @@ func (r *MemoryClientInvoiceRepository) CreateInvoice(ctx context.Context, invoi
 			cp.ClientName = c.Name
 		}
 	}
-	// Same rule as the unique index on (company_id, lower(invoice_number))
-	for _, existing := range r.invoices {
-		if existing.CompanyID == cp.CompanyID && strings.EqualFold(existing.InvoiceNumber, cp.InvoiceNumber) {
-			return ErrDuplicateInvoiceNumber
-		}
+	if r.numberTaken(cp.CompanyID, cp.ID, cp.InvoiceNumber) {
+		return ErrDuplicateInvoiceNumber
 	}
 	r.invoices[invoice.ID] = &cp
 	return nil
 }
-

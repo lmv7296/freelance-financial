@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
  *     prefix?: string | ReactNode,
  *     suffix?: string | ReactNode,
  *     helperText?: string,
- *     disabled?: boolean,
+ *     disabled?: boolean | ((values) => boolean),
  *     rows?: number,
  *     validate?: (value: any, formValues: Record<string, any>) => string | null,
  *   }>
@@ -313,6 +313,10 @@ export function FormModal({
       typeof f.required === "function"
         ? f.required(formValues)
         : Boolean(f.required);
+    const isDisabled =
+      typeof f.disabled === "function"
+        ? f.disabled(formValues)
+        : Boolean(f.disabled);
     const colSpanVal =
       typeof f.colSpan === "function" ? f.colSpan(formValues) : f.colSpan;
     const colSpanClass =
@@ -398,13 +402,13 @@ export function FormModal({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => handleChange(f.name, optVal)}
-                    disabled={f.disabled || isSubmitting}
+                    disabled={isDisabled || isSubmitting}
                     className={cn(
                       "flex-1 h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer select-none",
                       isSelected
                         ? "bg-background text-foreground shadow-xs ring-1 ring-border/60 font-bold"
                         : "text-muted-foreground hover:text-foreground hover:bg-background/40 font-medium",
-                      f.disabled && "opacity-50 cursor-not-allowed",
+                      isDisabled && "opacity-50 cursor-not-allowed",
                     )}
                   >
                     {IconComp && (
@@ -463,13 +467,13 @@ export function FormModal({
                     key={optVal}
                     type="button"
                     onClick={() => handleChange(f.name, optVal)}
-                    disabled={f.disabled || isSubmitting}
+                    disabled={isDisabled || isSubmitting}
                     className={cn(
                       "flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all duration-150 cursor-pointer active:scale-[0.99]",
                       isSelected
                         ? "border-primary bg-primary/10 ring-2 ring-primary/20 shadow-2xs"
                         : "border-border/80 bg-background/70 hover:bg-muted/40 hover:border-border",
-                      f.disabled && "opacity-50 cursor-not-allowed",
+                      isDisabled && "opacity-50 cursor-not-allowed",
                     )}
                   >
                     <div
@@ -509,7 +513,7 @@ export function FormModal({
             id={`field-${f.name}`}
             rows={f.rows || 3}
             value={value}
-            disabled={f.disabled || isSubmitting}
+            disabled={isDisabled || isSubmitting}
             placeholder={placeholderText}
             onChange={(e) => handleChange(f.name, e.target.value)}
             className={cn(
@@ -526,7 +530,7 @@ export function FormModal({
             <select
               id={`field-${f.name}`}
               value={value}
-              disabled={f.disabled || isSubmitting}
+              disabled={isDisabled || isSubmitting}
               onChange={(e) => handleChange(f.name, e.target.value)}
               className={cn(
                 "flex h-9.5 w-full appearance-none rounded-xl border border-border/80 bg-background/80 px-3.5 pr-8 py-2 text-sm font-sans text-foreground shadow-2xs transition-all duration-150 cursor-pointer",
@@ -560,7 +564,7 @@ export function FormModal({
               type="checkbox"
               id={`field-${f.name}`}
               checked={Boolean(value)}
-              disabled={f.disabled || isSubmitting}
+              disabled={isDisabled || isSubmitting}
               onChange={(e) => handleChange(f.name, e.target.checked)}
               className="size-4.5 rounded-md border-border text-primary accent-primary focus:ring-primary/20 cursor-pointer"
             />
@@ -586,7 +590,7 @@ export function FormModal({
               id={`field-${f.name}`}
               type={f.type || "text"}
               value={value}
-              disabled={f.disabled || isSubmitting}
+              disabled={isDisabled || isSubmitting}
               placeholder={placeholderText}
               min={f.min}
               max={f.max}

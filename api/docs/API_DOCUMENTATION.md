@@ -109,6 +109,8 @@ Six SQL migration files are located in `/migrations/` and have been applied to P
 | | `GET` | `/api/v1/receipts/{id}` | None | `200` Image/PDF stream | Direct browser `<img src>` serving (authenticated) |
 | | `GET` | `/api/v1/clients` | None | `200` `{"clients": Client[]}` | Available clients for expense linking |
 | | `GET` | `/api/v1/invoices` | Query: `client_id` | `200` `{"invoices": Invoice[]}` | Invoices eligible for billable expense linking |
+| | `POST` | `/api/v1/invoices` | `CreateInvoiceRequest` | `201` `{"invoice": Invoice}` | Create invoice. `422` with `missing_fields` when legally required details are missing (not for drafts) |
+| | `PATCH` | `/api/v1/invoices/{id}` | `{ status?, due_date?, paid_at? }` | `200` `{"invoice": Invoice}` | Status changes. Sending a draft checks the required details and assigns its number |
 | **Settings** | `GET` | `/api/v1/settings/company` | None | `200` `{"company": CompanySettings}` | Company registration & legal information |
 | | `PATCH` | `/api/v1/settings/company` | `CompanySettings` | `200` `{"company": CompanySettings}` | Update company details (validates KvK, btw-id, IBAN) |
 | | `POST` | `/api/v1/settings/company/logo` | `multipart/form-data` (`logo`) | `200` `{"logo_url": string}` | Uploads company logo (PNG, JPG, SVG with sanitization) |
@@ -452,6 +454,19 @@ Returned across `login`, `register`, `GET /api/v1/auth/me`, `PATCH /api/v1/me/pr
 }
 ```
 
+#### Invoice rules (Wet OB art. 35a, SCRUM-41)
+- **Drafts have no number.** A `DRAFT` invoice has `"invoice_number": ""`. It gets the next number when its status becomes `SENT` or `PAID`, so cancelling a draft leaves no gap. A draft can't be given a number (`422`), and a sent invoice can't go back to `DRAFT` (`422`; cancel it instead).
+- **Delivery date.** `delivery_date` ("Datum werkzaamheden", `YYYY-MM-DD`) defaults to the issue date.
+- **KOR.** When the company is under the KOR, invoices get 0% VAT and `"vat_exempt_kor": true`; asking for another rate is a `422`.
+- **Required details.** Creating a `SENT`/`PAID` invoice, or sending a draft, returns `422` when details are missing:
+```json
+{
+  "error": "the invoice is missing required details: company.kvk_number, client.address",
+  "missing_fields": ["company.kvk_number", "client.address"]
+}
+```
+  Possible fields: `company.name`, `company.address` (street, postal code and city), `company.kvk_number`, `company.vat_number` (not under the KOR), `client.name`, `client.address`, `line_items.description`.
+
 #### `GET /api/v1/invoices`
 - **Query Parameters**: `client_id` (optional).
 - **Response `200 OK`**:
@@ -489,10 +504,12 @@ Returned across `login`, `register`, `GET /api/v1/auth/me`, `PATCH /api/v1/me/pr
     "website": "https://devriesbouw.nl",
     "iban": "NL20INGB0001234567",
     "logo_url": "/api/v1/settings/company/logo",
+    "vat_scheme": "standard",
     "updated_at": "2026-10-31T00:00:00Z"
   }
 }
 ```
+- `vat_scheme`: `standard` or `kor` (kleineondernemersregeling). It is the same setting as `uses_kor` in `/api/v1/tax-profile`; changing one changes the other.
 
 #### `PATCH /api/v1/settings/company`
 - **Request Body**: Accepts partial updates of `CompanySettings`.
@@ -501,6 +518,7 @@ Returned across `login`, `register`, `GET /api/v1/auth/me`, `PATCH /api/v1/me/pr
   - `vat_number`: `NL` + 9 digits + `B` + 2 digits (e.g. `NL123456789B01`).
   - `postal_code`: 4 digits (starting with 1-9) + 2 letters (normalized to `1234 AB`).
   - `iban`: ISO 13616 Mod-97 checksum validation.
+  - `vat_scheme`: `standard` or `kor`.
 - **Response `200 OK`**: Updated `{"company": CompanySettings}`.
 
 #### `POST /api/v1/settings/company/logo`

@@ -3,8 +3,10 @@
 import { Building2, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import {
+  Field,
   FieldGroup,
   SettingsSection,
+  selectClassName,
   TextField,
 } from "@/components/settings/SettingsSection";
 import { useSettingsResource } from "@/components/settings/useSettingsResource";
@@ -38,6 +40,7 @@ const FIELDS = [
   "phone",
   "website",
   "iban",
+  "vat_scheme",
 ];
 
 const loadCompany = async () => (await settingsApi.getCompany())?.company ?? {};
@@ -48,7 +51,11 @@ const toDraft = (company) =>
   Object.fromEntries(
     FIELDS.map((field) => [
       field,
-      field === "country" ? (company[field] ?? "NL") : (company[field] ?? ""),
+      field === "country"
+        ? (company[field] ?? "NL")
+        : field === "vat_scheme"
+          ? (company[field] ?? "standard")
+          : (company[field] ?? ""),
     ]),
   );
 
@@ -141,9 +148,37 @@ export function CompanySection() {
               onChange={setField("kvk_number")}
               error={errorFor("kvk_number")}
             />
+            <Field
+              label={t("settings.company.vatScheme")}
+              hint={
+                draft.vat_scheme === "kor"
+                  ? t("settings.company.vatSchemeKorHint")
+                  : t("settings.company.vatSchemeHint")
+              }
+            >
+              {(id) => (
+                <select
+                  id={id}
+                  value={draft.vat_scheme}
+                  onChange={(e) => setField("vat_scheme")(e.target.value)}
+                  className={selectClassName}
+                >
+                  <option value="standard">
+                    {t("settings.company.vatSchemeStandard")}
+                  </option>
+                  <option value="kor">
+                    {t("settings.company.vatSchemeKor")}
+                  </option>
+                </select>
+              )}
+            </Field>
             <TextField
               label={t("settings.company.vatNumber")}
-              hint={t("settings.company.vatNumberHint")}
+              hint={
+                draft.vat_scheme === "kor"
+                  ? t("settings.company.vatNumberHintKor")
+                  : t("settings.company.vatNumberHint")
+              }
               placeholder="NL123456789B01"
               value={draft.vat_number}
               onChange={setField("vat_number")}

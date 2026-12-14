@@ -12,7 +12,7 @@ import (
 
 func TestSettingsService_DefaultLists(t *testing.T) {
 	settingsRepo := repository.NewMemorySettingsRepository()
-	svc := service.NewSettingsService(settingsRepo, nil)
+	svc := service.NewSettingsService(settingsRepo, nil, nil)
 
 	ctx := context.Background()
 	companyID := "comp_123"
@@ -35,7 +35,7 @@ func TestSettingsService_DefaultLists(t *testing.T) {
 
 func TestSettingsService_UpdateLists_Success(t *testing.T) {
 	settingsRepo := repository.NewMemorySettingsRepository()
-	svc := service.NewSettingsService(settingsRepo, nil)
+	svc := service.NewSettingsService(settingsRepo, nil, nil)
 
 	ctx := context.Background()
 	companyID := "comp_123"
@@ -93,7 +93,7 @@ func TestSettingsService_UpdateLists_Success(t *testing.T) {
 
 func TestSettingsService_UpdateLists_ValidationErrors(t *testing.T) {
 	settingsRepo := repository.NewMemorySettingsRepository()
-	svc := service.NewSettingsService(settingsRepo, nil)
+	svc := service.NewSettingsService(settingsRepo, nil, nil)
 
 	ctx := context.Background()
 	companyID := "comp_123"

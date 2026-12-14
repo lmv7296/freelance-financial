@@ -8,6 +8,7 @@ import {
   VAT_RATES,
 } from "@/data/invoices";
 import { calculateDueDate, getTermDaysFromMethod } from "@/lib/dateUtils";
+import { useT } from "@/lib/preferences/PreferencesContext";
 
 /**
  * 3-step wizard workflow definition for creating invoices / payment requests.
@@ -244,10 +245,29 @@ export const CREATE_INVOICE_FIELDS = [
     type: "text",
     colSpan: 1,
     step: 1,
-    // Empty: the backend uses the next number from Settings → Invoices
+    // Empty: the backend uses the next number from Settings → Invoices.
+    // A draft gets its number only when it is sent (no gaps in the numbering).
     defaultValue: "",
-    placeholder: "invoiceForm.invoiceNumberPlaceholder",
-    helperText: "invoiceForm.invoiceNumberAuto",
+    disabled: (values) => values.status === "Draft",
+    placeholder: (values) =>
+      values.status === "Draft"
+        ? "invoices.page.draftNumber"
+        : "invoiceForm.invoiceNumberPlaceholder",
+    helperText: (values) =>
+      values.status === "Draft"
+        ? "invoiceForm.invoiceNumberDraft"
+        : "invoiceForm.invoiceNumberAuto",
+  },
+  {
+    name: "deliveryDate",
+    label: "invoiceForm.deliveryDate",
+    type: "date",
+    // Legally required on the invoice; usually the invoice date (today)
+    defaultValue: () => calculateDueDate(0),
+    required: true,
+    colSpan: 1,
+    step: 1,
+    helperText: "invoiceForm.deliveryDateHint",
   },
   {
     name: "items",
@@ -318,3 +338,34 @@ export const CREATE_INVOICE_FIELDS = [
     ],
   },
 ];
+
+/**
+ * Under the KOR (small business scheme) no VAT is charged: the VAT rate
+ * select becomes a note, and the invoice is created with 0% VAT.
+ */
+const KOR_VAT_FIELD = {
+  name: "vatRate",
+  label: "invoiceForm.vatKor",
+  type: "custom",
+  defaultValue: "0",
+  colSpan: 1,
+  step: 1,
+  render: () => <KorVatNote />,
+};
+
+function KorVatNote() {
+  const t = useT();
+  return (
+    <p className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+      {t("invoiceForm.vatKorNote")}
+    </p>
+  );
+}
+
+/** The invoice form fields for a company's VAT scheme ("standard" or "kor"). */
+export function invoiceFieldsFor(vatScheme) {
+  if (vatScheme !== "kor") return CREATE_INVOICE_FIELDS;
+  return CREATE_INVOICE_FIELDS.map((field) =>
+    field.name === "vatRate" ? KOR_VAT_FIELD : field,
+  );
+}

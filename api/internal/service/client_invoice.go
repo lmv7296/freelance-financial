@@ -26,6 +26,9 @@ var (
 	ErrInvoiceNumberTaken      = errors.New("invoice_number is already used by another invoice")
 	ErrInvoiceLineItems        = errors.New("line_items needs at least one line with a quantity above 0 and a unit price of 0 or more")
 	ErrInvalidInvoiceVatRate   = errors.New("vat_rate must be between 0 and 100")
+	ErrDraftInvoiceNumber      = errors.New("a draft gets its invoice number when it is sent; leave invoice_number empty")
+	ErrInvoiceBackToDraft      = errors.New("an invoice that has been sent cannot go back to draft; cancel it instead")
+	ErrKORVatRate              = errors.New("your company uses the KOR (kleineondernemersregeling), so invoices cannot charge VAT")
 )
 
 // ValidationError marks a problem with the request's input (HTTP 422).
@@ -40,6 +43,18 @@ var invoiceInputErrors = []error{
 	ErrInvoiceClientRequired, ErrInvalidInvoiceStatus, ErrInvalidNewInvoiceStatus,
 	ErrInvalidInvoiceDate, ErrDueBeforeIssue, ErrInvoiceNumberTaken,
 	ErrInvoiceLineItems, ErrInvalidInvoiceVatRate,
+	ErrDraftInvoiceNumber, ErrInvoiceBackToDraft, ErrKORVatRate,
+}
+
+// MissingFieldsError means an invoice can't be sent because details the law
+// requires on it (Wet OB art. 35a) are missing. Fields are keys such as
+// "company.kvk_number" or "client.address".
+type MissingFieldsError struct {
+	Fields []string
+}
+
+func (e *MissingFieldsError) Error() string {
+	return "the invoice is missing required details: " + strings.Join(e.Fields, ", ")
 }
 
 func asInvoiceInputError(err error) error {
@@ -63,16 +78,19 @@ type ClientInvoiceService interface {
 type clientInvoiceService struct {
 	clientRepo   repository.ClientInvoiceRepository
 	settingsRepo repository.SettingsRepository
+	korStore     KORStore
 	now          func() time.Time
 }
 
 // NewClientInvoiceService builds the service. settingsRepo provides invoice
-// numbering, payment term and default VAT rate (from Settings → Invoices).
+// numbering, payment term and default VAT rate (from Settings → Invoices);
+// korStore says whether the company is under the KOR (may be nil: never).
 func NewClientInvoiceService(
 	clientRepo repository.ClientInvoiceRepository,
 	settingsRepo repository.SettingsRepository,
+	korStore KORStore,
 ) ClientInvoiceService {
-	return &clientInvoiceService{clientRepo: clientRepo, settingsRepo: settingsRepo, now: time.Now}
+	return &clientInvoiceService{clientRepo: clientRepo, settingsRepo: settingsRepo, korStore: korStore, now: time.Now}
 }
 
 // today is the calendar date in the Netherlands, so an invoice made late in
@@ -268,12 +286,34 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 		return nil, ErrDueBeforeIssue
 	}
 
+	deliveryDate := issueDate
+	if req.DeliveryDate != "" {
+		if deliveryDate, err = parseInvoiceDate(req.DeliveryDate); err != nil {
+			return nil, err
+		}
+	}
+
+	company, err := s.settingsRepo.GetCompanySettings(ctx, companyID)
+	if err != nil {
+		return nil, fmt.Errorf("get company settings: %w", err)
+	}
+	kor, err := usesKOR(ctx, s.korStore, companyID)
+	if err != nil {
+		return nil, err
+	}
+
 	vatRate := float64(defaults.DefaultVatRate)
+	if kor {
+		vatRate = 0
+	}
 	if req.VatRate != nil {
 		vatRate = *req.VatRate
 	}
 	if vatRate < 0 || vatRate > 100 || math.IsNaN(vatRate) {
 		return nil, ErrInvalidInvoiceVatRate
+	}
+	if kor && vatRate != 0 {
+		return nil, ErrKORVatRate
 	}
 
 	lineItems, subtotal, err := calculateLineItems(req.LineItems)
@@ -282,19 +322,9 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 	}
 	vatCents := int64(math.Round(float64(subtotal) * vatRate / 100))
 
-	existing, err := s.clientRepo.ListInvoices(ctx, companyID, nil)
-	if err != nil {
-		return nil, fmt.Errorf("list invoices: %w", err)
-	}
-	number := strings.TrimSpace(req.InvoiceNumber)
-	if number == "" {
-		number = nextInvoiceNumber(defaults, existing)
-	} else {
-		for _, inv := range existing {
-			if strings.EqualFold(inv.InvoiceNumber, number) {
-				return nil, ErrInvoiceNumberTaken
-			}
-		}
+	requested := strings.TrimSpace(req.InvoiceNumber)
+	if status == model.InvoiceStatusDraft && requested != "" {
+		return nil, ErrDraftInvoiceNumber
 	}
 
 	invoice := &model.Invoice{
@@ -302,8 +332,8 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 		CompanyID:      companyID,
 		ClientID:       client.ID,
 		ClientName:     client.Name,
-		InvoiceNumber:  number,
 		IssueDate:      issueDate.Format(time.DateOnly),
+		DeliveryDate:   deliveryDate.Format(time.DateOnly),
 		DueDate:        dueDate.Format(time.DateOnly),
 		Status:         status,
 		Currency:       "EUR",
@@ -315,6 +345,7 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 		VatRate:        vatRate,
 		VatAmountCents: vatCents,
 		TotalCents:     subtotal + vatCents,
+		VatExemptKOR:   kor,
 		CreatedAt:      s.now().UTC(),
 	}
 	if status == model.InvoiceStatusPaid {
@@ -322,22 +353,109 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 		invoice.PaidAt = &paidAt
 	}
 
-	if err := s.clientRepo.CreateInvoice(ctx, invoice); err != nil {
-		// Another request took the same number between the check above and the insert
-		if errors.Is(err, repository.ErrDuplicateInvoiceNumber) {
-			return nil, ErrInvoiceNumberTaken
+	// A draft is saved as it is; it gets its number and is checked when sent
+	if status == model.InvoiceStatusDraft {
+		if err := s.clientRepo.CreateInvoice(ctx, invoice); err != nil {
+			return nil, fmt.Errorf("create invoice: %w", err)
 		}
-		return nil, fmt.Errorf("create invoice: %w", err)
+		return invoice, nil
 	}
 
-	// Keep Settings → Invoices "next number" ahead of the numbers in use
-	if used := extractNumericSuffix(number); used >= defaults.NextNumber {
-		defaults.NextNumber = used + 1
-		if err := s.settingsRepo.UpdateInvoiceDefaults(ctx, companyID, defaults); err != nil {
-			return nil, fmt.Errorf("advance invoice number: %w", err)
-		}
+	if missing := missingInvoiceFields(company, client, invoice); len(missing) > 0 {
+		return nil, &MissingFieldsError{Fields: missing}
+	}
+	err = s.numberAndSave(ctx, companyID, defaults, requested, invoice, func() error {
+		return s.clientRepo.CreateInvoice(ctx, invoice)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return invoice, nil
+}
+
+// numberAndSave gives the invoice its definitive number and saves it with
+// save. Without a requested number it takes the next one in the sequence, and
+// retries when a concurrent request took that number first. Afterwards
+// Settings → Invoices "next number" is moved past the number used.
+func (s *clientInvoiceService) numberAndSave(
+	ctx context.Context, companyID string, defaults *model.InvoiceDefaults,
+	requested string, invoice *model.Invoice, save func() error,
+) error {
+	const attempts = 3
+	for attempt := 1; ; attempt++ {
+		existing, err := s.clientRepo.ListInvoices(ctx, companyID, nil)
+		if err != nil {
+			return fmt.Errorf("list invoices: %w", err)
+		}
+		number := requested
+		if number == "" {
+			number = nextInvoiceNumber(defaults, existing)
+		} else {
+			for _, inv := range existing {
+				if inv.ID != invoice.ID && strings.EqualFold(inv.InvoiceNumber, number) {
+					return ErrInvoiceNumberTaken
+				}
+			}
+		}
+		invoice.InvoiceNumber = number
+
+		err = save()
+		if errors.Is(err, repository.ErrDuplicateInvoiceNumber) {
+			// Another request took this number between the check and the save
+			if requested != "" || attempt == attempts {
+				invoice.InvoiceNumber = ""
+				return ErrInvoiceNumberTaken
+			}
+			continue
+		}
+		if err != nil {
+			invoice.InvoiceNumber = ""
+			return fmt.Errorf("save invoice: %w", err)
+		}
+		break
+	}
+
+	if used := extractNumericSuffix(invoice.InvoiceNumber); used >= defaults.NextNumber {
+		defaults.NextNumber = used + 1
+		if err := s.settingsRepo.UpdateInvoiceDefaults(ctx, companyID, defaults); err != nil {
+			return fmt.Errorf("advance invoice number: %w", err)
+		}
+	}
+	return nil
+}
+
+// missingInvoiceFields lists what Wet OB art. 35a requires on an invoice and
+// is not filled in. The VAT number is not required under the KOR. Number,
+// dates, VAT rate and amounts are always set by the service itself.
+func missingInvoiceFields(company *model.CompanySettings, client *model.Client, invoice *model.Invoice) []string {
+	var missing []string
+	blank := func(s *string) bool { return s == nil || strings.TrimSpace(*s) == "" }
+
+	if blank(company.CompanyName) && blank(company.TradeName) {
+		missing = append(missing, "company.name")
+	}
+	if blank(company.Street) || blank(company.PostalCode) || blank(company.City) {
+		missing = append(missing, "company.address")
+	}
+	if blank(company.KVKNumber) {
+		missing = append(missing, "company.kvk_number")
+	}
+	if !invoice.VatExemptKOR && blank(company.VATNumber) {
+		missing = append(missing, "company.vat_number")
+	}
+	if strings.TrimSpace(client.Name) == "" {
+		missing = append(missing, "client.name")
+	}
+	if strings.TrimSpace(client.AddressLine1) == "" {
+		missing = append(missing, "client.address")
+	}
+	for _, line := range invoice.LineItems {
+		if strings.TrimSpace(line.Description) == "" {
+			missing = append(missing, "line_items.description")
+			break
+		}
+	}
+	return missing
 }
 
 func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, invoiceID string, req *model.UpdateInvoiceRequest) (*model.Invoice, error) {
@@ -360,6 +478,7 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 		invoice.DueDate = due.Format(time.DateOnly)
 	}
 
+	wasDraft := invoice.Status == model.InvoiceStatusDraft
 	if req.Status != nil {
 		status := strings.ToUpper(strings.TrimSpace(*req.Status))
 		switch status {
@@ -367,8 +486,14 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 		default:
 			return nil, ErrInvalidInvoiceStatus
 		}
+		if status == model.InvoiceStatusDraft && !wasDraft {
+			return nil, ErrInvoiceBackToDraft
+		}
 		invoice.Status = status
 	}
+	// A draft that is sent (or paid straight away) is checked and numbered now
+	sending := wasDraft && invoice.InvoiceNumber == "" &&
+		(invoice.Status == model.InvoiceStatusSent || invoice.Status == model.InvoiceStatusPaid)
 
 	if invoice.Status == model.InvoiceStatusPaid {
 		switch {
@@ -388,10 +513,40 @@ func (s *clientInvoiceService) updateInvoice(ctx context.Context, companyID, inv
 		invoice.PaidAt = nil
 	}
 
+	if sending {
+		if err := s.sendDraft(ctx, companyID, invoice); err != nil {
+			return nil, err
+		}
+		return invoice, nil
+	}
 	if err := s.clientRepo.UpdateInvoiceStatus(ctx, invoice); err != nil {
 		return nil, err
 	}
 	return invoice, nil
+}
+
+// sendDraft checks a draft that is being sent and gives it its number.
+func (s *clientInvoiceService) sendDraft(ctx context.Context, companyID string, invoice *model.Invoice) error {
+	company, err := s.settingsRepo.GetCompanySettings(ctx, companyID)
+	if err != nil {
+		return fmt.Errorf("get company settings: %w", err)
+	}
+	client, err := s.clientRepo.GetClientByID(ctx, companyID, invoice.ClientID)
+	if errors.Is(err, repository.ErrClientNotFound) {
+		client = &model.Client{} // reported as missing name and address
+	} else if err != nil {
+		return err
+	}
+	if missing := missingInvoiceFields(company, client, invoice); len(missing) > 0 {
+		return &MissingFieldsError{Fields: missing}
+	}
+	defaults, err := s.settingsRepo.GetInvoiceDefaults(ctx, companyID)
+	if err != nil {
+		return fmt.Errorf("get invoice defaults: %w", err)
+	}
+	return s.numberAndSave(ctx, companyID, defaults, "", invoice, func() error {
+		return s.clientRepo.UpdateInvoiceStatus(ctx, invoice)
+	})
 }
 
 func parseInvoiceDate(value string) (time.Time, error) {

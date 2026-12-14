@@ -91,9 +91,15 @@ export function ClientInvoicePreview({ formValues = {} }) {
     (isBedrijf ? formValues.companyAddress : formValues.clientAddress) ||
     t("invoicePreview.addressMissing");
 
-  // Without a number, the next one from Settings → Invoices is used on save
-  const invoiceNumber =
-    formValues.invoiceNumber?.trim() || t("invoicePreview.autoNumber");
+  // Without a number, the next one from Settings → Invoices is used on save.
+  // A draft gets its number only when it is sent.
+  const isDraft = formValues.status === "Draft";
+  const invoiceNumber = isDraft
+    ? t("invoicePreview.draftNumber")
+    : formValues.invoiceNumber?.trim() || t("invoicePreview.autoNumber");
+  const deliveryDate = formatDate(formValues.deliveryDate || new Date());
+  // Under the KOR no VAT is charged; the invoice says so instead
+  const isKor = company?.vat_scheme === "kor";
   const tradeKey = formValues.tradeType || "Electrician";
   const tradeLabel = t(`invoices.tradeTypes.${tradeKey}`);
   const trade = tradeLabel.startsWith("invoices.") ? tradeKey : tradeLabel;
@@ -116,7 +122,9 @@ export function ClientInvoicePreview({ formValues = {} }) {
   const lineDescription = (it) =>
     t(it.description) || t("invoicePreview.defaultLine");
 
-  const vatRate = Number.parseFloat(formValues.vatRate || "21") || 0;
+  const vatRate = isKor
+    ? 0
+    : Number.parseFloat(formValues.vatRate || "21") || 0;
   const { subtotal, vatAmount, total } = calculateLineItemsTotals(
     items,
     vatRate,
@@ -218,6 +226,10 @@ export function ClientInvoicePreview({ formValues = {} }) {
                 <strong className="text-foreground">
                   {formatDate(new Date())}
                 </strong>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("invoicePreview.deliveryDate")}{" "}
+                <strong className="text-foreground">{deliveryDate}</strong>
               </p>
               <p className="text-[11px] text-muted-foreground">
                 {t("invoicePreview.dueDate")}{" "}
@@ -352,18 +364,25 @@ export function ClientInvoicePreview({ formValues = {} }) {
                 {formatEuro(subtotal)}
               </span>
             </div>
-            <div className="flex justify-between w-72 text-muted-foreground">
-              <span>{t("invoicePreview.vatLine", { rate: vatRate })}</span>
-              <span className="tabular-nums font-semibold">
-                {formatEuro(vatAmount)}
-              </span>
-            </div>
+            {!isKor && (
+              <div className="flex justify-between w-72 text-muted-foreground">
+                <span>{t("invoicePreview.vatLine", { rate: vatRate })}</span>
+                <span className="tabular-nums font-semibold">
+                  {formatEuro(vatAmount)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between w-72 text-sm font-bold text-foreground border-t border-border/80 pt-2 mt-0.5">
               <span>{t("invoicePreview.total")}</span>
               <span className="tabular-nums text-lg text-primary">
                 {formattedTotal}
               </span>
             </div>
+            {isKor && (
+              <p className="w-72 pt-1 text-right font-sans text-[11px] text-muted-foreground">
+                {t("invoicePreview.korNote")}
+              </p>
+            )}
           </div>
 
           {/* How the client pays */}

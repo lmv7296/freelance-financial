@@ -32,7 +32,16 @@ func (h *Handler) decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any
 // writeClientInvoiceError maps service errors to HTTP responses.
 func (h *Handler) writeClientInvoiceError(w http.ResponseWriter, err error, action, companyID string) {
 	var validationErr *service.ValidationError
+	var missingErr *service.MissingFieldsError
 	switch {
+	case errors.As(err, &missingErr):
+		// missing_fields lets the app say exactly what to fill in
+		if werr := h.WriteJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error":          missingErr.Error(),
+			"missing_fields": missingErr.Fields,
+		}); werr != nil {
+			h.logger.Error("failed to write error response", "err", werr)
+		}
 	case errors.As(err, &validationErr):
 		h.WriteError(w, http.StatusUnprocessableEntity, validationErr.Error())
 	case errors.Is(err, repository.ErrClientNotFound):
@@ -177,4 +186,3 @@ func (h *Handler) ListInvoices(w http.ResponseWriter, r *http.Request) {
 
 	_ = h.WriteJSON(w, http.StatusOK, listInvoicesResponse{Invoices: invoices})
 }
-

@@ -58,6 +58,23 @@ func registerUser(t *testing.T, mux http.Handler, email string) string {
 	return resp.Token
 }
 
+// completeCompany fills in the company details the law requires on an invoice.
+// Pass vatScheme "kor" for a company under the KOR (no VAT number needed).
+func completeCompany(t *testing.T, mux http.Handler, token, vatScheme string) {
+	t.Helper()
+	payload := map[string]any{
+		"company_name": "De Vries Timmerwerken", "street": "Keizersgracht 100",
+		"postal_code": "1012AB", "city": "Amsterdam", "kvk_number": "12345678",
+		"vat_scheme": vatScheme,
+	}
+	if vatScheme != "kor" {
+		payload["vat_number"] = "NL123456789B01"
+	}
+	if rr := doJSON(t, mux, http.MethodPatch, "/api/v1/settings/company", token, payload); rr.Code != http.StatusOK {
+		t.Fatalf("complete company details: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
 func createClient(t *testing.T, mux http.Handler, token string, payload map[string]any) model.Client {
 	t.Helper()
 	rr := doJSON(t, mux, http.MethodPost, "/api/v1/clients", token, payload)
@@ -152,7 +169,8 @@ func TestClientEndpoints(t *testing.T) {
 
 func TestInvoiceEndpoints(t *testing.T) {
 	mux, _, token, _ := setupTestApp()
-	client := createClient(t, mux, token, map[string]any{"name": "Jan de Vries"})
+	completeCompany(t, mux, token, "standard")
+	client := createClient(t, mux, token, map[string]any{"name": "Jan de Vries", "address_line1": "Dorpsstraat 1, 1234 AB Ergens"})
 
 	lines := []map[string]any{
 		{"description": "Arbeid", "quantity": 2, "unit_price_cents": 6500},
@@ -190,14 +208,14 @@ func TestInvoiceEndpoints(t *testing.T) {
 		t.Errorf("expected client name on the invoice, got %q", first.ClientName)
 	}
 
-	// The next invoice gets the next number, and the setting moves along
+	// A draft gets no number yet, so the setting only moves past the first invoice
 	rr = doJSON(t, mux, http.MethodPost, "/api/v1/invoices", token, map[string]any{
 		"client_id": client.ID, "status": "DRAFT", "line_items": lines,
 	})
 	second := decode[struct {
 		Invoice model.Invoice `json:"invoice"`
 	}](t, rr).Invoice
-	if rr.Code != http.StatusCreated || second.InvoiceNumber != "INV-2026-0002" || second.Status != model.InvoiceStatusDraft {
+	if rr.Code != http.StatusCreated || second.InvoiceNumber != "" || second.Status != model.InvoiceStatusDraft {
 		t.Fatalf("second invoice: got %d %+v", rr.Code, second)
 	}
 	if second.IssueDate == "" || second.IssueDate > time.Now().AddDate(0, 0, 1).Format(time.DateOnly) {
@@ -207,8 +225,8 @@ func TestInvoiceEndpoints(t *testing.T) {
 	defaults := decode[struct {
 		InvoiceDefaults model.InvoiceDefaults `json:"invoice_defaults"`
 	}](t, rr).InvoiceDefaults
-	if defaults.NextNumber != 3 {
-		t.Errorf("expected next_number 3 after two invoices, got %d", defaults.NextNumber)
+	if defaults.NextNumber != 2 {
+		t.Errorf("expected next_number 2 after one sent invoice and a draft, got %d", defaults.NextNumber)
 	}
 
 	invalid := []struct {

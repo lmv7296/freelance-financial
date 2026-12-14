@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,13 +15,14 @@ import (
 )
 
 var (
-	ErrEmptyListItem           = errors.New("list item name cannot be empty")
-	ErrDuplicateListItem       = errors.New("list cannot contain duplicate names")
-	ErrInvalidPaymentTermDays  = errors.New("payment_term_days must be between 1 and 365")
-	ErrInvalidNextNumber       = errors.New("next_number must be at least 1 and cannot be lower than existing invoice numbers")
-	ErrInvalidVATRate          = errors.New("default_vat_rate must be a valid VAT rate (0, 9, or 21)")
-	ErrLogoTooLarge            = errors.New("logo file exceeds maximum allowed size of 2MB")
-	ErrUnsupportedLogoType     = errors.New("unsupported logo file format; allowed: PNG, JPG, JPEG, SVG")
+	ErrEmptyListItem          = errors.New("list item name cannot be empty")
+	ErrDuplicateListItem      = errors.New("list cannot contain duplicate names")
+	ErrInvalidPaymentTermDays = errors.New("payment_term_days must be between 1 and 365")
+	ErrInvalidNextNumber      = errors.New("next_number must be at least 1 and cannot be lower than existing invoice numbers")
+	ErrInvalidVATRate         = errors.New("default_vat_rate must be a valid VAT rate (0, 9, or 21)")
+	ErrInvalidVatScheme       = errors.New("vat_scheme must be standard or kor")
+	ErrLogoTooLarge           = errors.New("logo file exceeds maximum allowed size of 2MB")
+	ErrUnsupportedLogoType    = errors.New("unsupported logo file format; allowed: PNG, JPG, JPEG, SVG")
 )
 
 const maxLogoFileSize = 2 * 1024 * 1024 // 2MB
@@ -51,14 +53,50 @@ type SettingsService interface {
 type settingsService struct {
 	settingsRepo repository.SettingsRepository
 	clientRepo   repository.ClientInvoiceRepository
+	korStore     KORStore
 }
 
-// NewSettingsService creates a new SettingsService instance.
-func NewSettingsService(settingsRepo repository.SettingsRepository, clientRepo repository.ClientInvoiceRepository) SettingsService {
+// KORStore holds the company's KOR setting: the tax profile (uses_kor), which
+// the tax vault and reports also use. Company settings show it as vat_scheme.
+type KORStore interface {
+	GetTaxProfile(ctx context.Context, companyID string) (*model.TaxProfile, error)
+	SaveTaxProfile(ctx context.Context, companyID string, profile model.TaxProfile) error
+}
+
+// NewSettingsService creates a new SettingsService instance. korStore may be
+// nil, in which case every company uses the standard VAT scheme.
+func NewSettingsService(settingsRepo repository.SettingsRepository, clientRepo repository.ClientInvoiceRepository, korStore KORStore) SettingsService {
 	return &settingsService{
 		settingsRepo: settingsRepo,
 		clientRepo:   clientRepo,
+		korStore:     korStore,
 	}
+}
+
+// usesKOR reports whether the company is under the KOR (no VAT charged).
+func usesKOR(ctx context.Context, store KORStore, companyID string) (bool, error) {
+	if store == nil {
+		return false, nil
+	}
+	profile, err := store.GetTaxProfile(ctx, companyID)
+	if err != nil {
+		return false, fmt.Errorf("get tax profile: %w", err)
+	}
+	return profile != nil && profile.UsesKOR, nil
+}
+
+// withVatScheme fills in vat_scheme from the KOR setting.
+func (s *settingsService) withVatScheme(ctx context.Context, companyID string, settings *model.CompanySettings) (*model.CompanySettings, error) {
+	kor, err := usesKOR(ctx, s.korStore, companyID)
+	if err != nil {
+		return nil, err
+	}
+	scheme := model.VatSchemeStandard
+	if kor {
+		scheme = model.VatSchemeKOR
+	}
+	settings.VatScheme = &scheme
+	return settings, nil
 }
 
 func (s *settingsService) GetLists(ctx context.Context, companyID string) (*model.CompanyLists, error) {
@@ -124,7 +162,11 @@ func (s *settingsService) GetCompanySettings(ctx context.Context, companyID stri
 	if companyID == "" {
 		return nil, errors.New("company ID is required")
 	}
-	return s.settingsRepo.GetCompanySettings(ctx, companyID)
+	settings, err := s.settingsRepo.GetCompanySettings(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	return s.withVatScheme(ctx, companyID, settings)
 }
 
 func (s *settingsService) UpdateCompanySettings(ctx context.Context, companyID string, settings *model.CompanySettings) (*model.CompanySettings, error) {
@@ -133,6 +175,14 @@ func (s *settingsService) UpdateCompanySettings(ctx context.Context, companyID s
 	}
 	if settings == nil {
 		return nil, errors.New("company settings payload cannot be nil")
+	}
+
+	if settings.VatScheme != nil {
+		scheme := strings.ToLower(strings.TrimSpace(*settings.VatScheme))
+		if scheme != model.VatSchemeStandard && scheme != model.VatSchemeKOR {
+			return nil, ErrInvalidVatScheme
+		}
+		settings.VatScheme = &scheme
 	}
 
 	// Validation: KVK number (8 digits)
@@ -177,7 +227,21 @@ func (s *settingsService) UpdateCompanySettings(ctx context.Context, companyID s
 		return nil, fmt.Errorf("failed to update company settings: %w", err)
 	}
 
-	return s.settingsRepo.GetCompanySettings(ctx, companyID)
+	// The VAT scheme is the KOR switch of the tax profile
+	if settings.VatScheme != nil && s.korStore != nil {
+		profile, err := s.korStore.GetTaxProfile(ctx, companyID)
+		if err != nil {
+			return nil, fmt.Errorf("get tax profile: %w", err)
+		}
+		if kor := *settings.VatScheme == model.VatSchemeKOR; profile.UsesKOR != kor {
+			profile.UsesKOR = kor
+			if err := s.korStore.SaveTaxProfile(ctx, companyID, *profile); err != nil {
+				return nil, fmt.Errorf("save KOR setting: %w", err)
+			}
+		}
+	}
+
+	return s.GetCompanySettings(ctx, companyID)
 }
 
 func (s *settingsService) UploadLogo(ctx context.Context, companyID string, filename string, data []byte) (*model.CompanySettings, error) {
@@ -376,7 +440,12 @@ func extractNumericSuffix(invNum string) int {
 	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
 		runes[i], runes[j] = runes[j], runes[i]
 	}
-	val, _ := strconv.Atoi(string(runes))
+	val, err := strconv.Atoi(string(runes))
+	// Ignore numbers too large for the next_number column (int4), such as a
+	// date typed into a manual invoice number, instead of overflowing it.
+	if err != nil || val >= math.MaxInt32 {
+		return 0
+	}
 	return val
 }
 

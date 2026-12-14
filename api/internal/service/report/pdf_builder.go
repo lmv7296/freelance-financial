@@ -219,6 +219,12 @@ func (b *PDFBuilder) BuildProfitLossPDF(data *ProfitLossData) ([]byte, error) {
 			costsLabel = "Costs (excl. VAT)"
 			resLabel = "Net Result"
 		}
+		if data.UsesKOR {
+			costsLabel = "Kosten (incl. btw, KOR)"
+			if b.lang == "en" {
+				costsLabel = "Costs (incl. VAT, KOR)"
+			}
+		}
 
 		// Row 1: KPI boxes
 		pdf.Rect(15, pdf.GetY(), 58, 18, "F")

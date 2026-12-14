@@ -34,6 +34,7 @@ export interface CompanySettings {
   phone: string | null;
   website: string | null;
   iban: string | null;
+  vat_scheme: "standard" | "kor"; // kor: kleineondernemersregeling, no VAT charged
   logo_url: string | null;
   updated_at: string;
 }
