@@ -482,6 +482,7 @@
     "registering": "Account aanmaken…",
     "haveAccount": "Heb je al een account?",
     "noAccount": "Nog geen account?",
+    "forgotPasswordLink": "Wachtwoord vergeten?",
     "sessionExpiredTitle": "Je sessie is verlopen",
     "sessionExpiredText": "Log opnieuw in om verder te gaan.",
     "rateLimitTitle": "Te veel pogingen",
@@ -499,6 +500,32 @@
       "passwordTooLong": "Je wachtwoord mag maximaal {max} tekens hebben.",
       "passwordMismatch": "De wachtwoorden zijn niet gelijk."
     }
+  },
+  "forgotPassword": {
+    "title": "Wachtwoord vergeten",
+    "subtitle": "Vul je e-mailadres in. We sturen je een link om een nieuw wachtwoord in te stellen.",
+    "send": "Stuur link",
+    "sending": "Versturen…",
+    "sentTitle": "Kijk in je mail",
+    "sentText": "Als er een account is met {email}, ontvang je binnen een paar minuten een e-mail met een link. De link is 1 uur geldig. Kijk ook in je spam.",
+    "tryAgain": "Ander e-mailadres proberen",
+    "failed": "Versturen is niet gelukt. Probeer het opnieuw.",
+    "backToLogin": "Terug naar inloggen"
+  },
+  "resetPassword": {
+    "title": "Nieuw wachtwoord instellen",
+    "subtitle": "Kies een nieuw wachtwoord voor je account.",
+    "newPassword": "Nieuw wachtwoord",
+    "save": "Wachtwoord opslaan",
+    "saving": "Opslaan…",
+    "successTitle": "Je wachtwoord is gewijzigd",
+    "successText": "Log in met je nieuwe wachtwoord. Je bent op al je apparaten uitgelogd.",
+    "toLogin": "Naar inloggen",
+    "invalidTitle": "Deze link werkt niet meer",
+    "invalidText": "De link is verlopen of al gebruikt. Vraag een nieuwe link aan.",
+    "missingToken": "Deze link is onvolledig. Open de link opnieuw vanuit de e-mail.",
+    "requestNew": "Nieuwe link aanvragen",
+    "failed": "Opslaan is niet gelukt. Probeer het opnieuw."
   },
   "common": {
     "close": "Sluiten",

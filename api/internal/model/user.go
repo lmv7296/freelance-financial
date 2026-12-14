@@ -64,6 +64,15 @@ type EmailVerificationToken struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// PasswordResetToken is the stored half of a "Wachtwoord vergeten" link: only
+// the hash of the token in the link is kept.
+type PasswordResetToken struct {
+	UserID    string
+	TokenHash string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type userContextKey struct{}
 
 // WithUser adds the authenticated user to the request context.

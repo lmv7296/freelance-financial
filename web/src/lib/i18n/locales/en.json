@@ -482,6 +482,7 @@
     "registering": "Creating account…",
     "haveAccount": "Already have an account?",
     "noAccount": "No account yet?",
+    "forgotPasswordLink": "Forgot password?",
     "sessionExpiredTitle": "Your session has expired",
     "sessionExpiredText": "Log in again to continue.",
     "rateLimitTitle": "Too many attempts",
@@ -499,6 +500,32 @@
       "passwordTooLong": "Your password can have at most {max} characters.",
       "passwordMismatch": "The passwords don't match."
     }
+  },
+  "forgotPassword": {
+    "title": "Forgot password",
+    "subtitle": "Enter your email address. We'll send you a link to set a new password.",
+    "send": "Send link",
+    "sending": "Sending…",
+    "sentTitle": "Check your email",
+    "sentText": "If there is an account for {email}, you'll receive an email with a link within a few minutes. The link works for 1 hour. Check your spam folder too.",
+    "tryAgain": "Try another email address",
+    "failed": "Couldn't send the email. Please try again.",
+    "backToLogin": "Back to log in"
+  },
+  "resetPassword": {
+    "title": "Set a new password",
+    "subtitle": "Choose a new password for your account.",
+    "newPassword": "New password",
+    "save": "Save password",
+    "saving": "Saving…",
+    "successTitle": "Your password has been changed",
+    "successText": "Log in with your new password. You've been logged out on all your devices.",
+    "toLogin": "Go to log in",
+    "invalidTitle": "This link no longer works",
+    "invalidText": "The link has expired or was already used. Request a new link.",
+    "missingToken": "This link is incomplete. Open the link from the email again.",
+    "requestNew": "Request a new link",
+    "failed": "Couldn't save your password. Please try again."
   },
   "common": {
     "close": "Close",

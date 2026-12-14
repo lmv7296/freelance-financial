@@ -288,6 +288,51 @@ func (r *PostgresUserRepository) GetLatestTokenTimeByUserID(ctx context.Context,
 	return &cr, nil
 }
 
+func (r *PostgresUserRepository) SavePasswordResetToken(ctx context.Context, token *model.PasswordResetToken) error {
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_at)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (user_id) DO UPDATE
+		SET token_hash = EXCLUDED.token_hash,
+		    expires_at = EXCLUDED.expires_at,
+		    created_at = EXCLUDED.created_at
+	`, token.UserID, token.TokenHash, token.ExpiresAt, token.CreatedAt)
+	return err
+}
+
+// ConsumePasswordResetToken deletes and returns in one statement, so two
+// requests with the same link can't both use it.
+func (r *PostgresUserRepository) ConsumePasswordResetToken(ctx context.Context, tokenHash string) (string, error) {
+	var userID string
+	var expiresAt time.Time
+	err := r.db.QueryRowContext(ctx, `
+		DELETE FROM password_reset_tokens WHERE token_hash = $1
+		RETURNING user_id, expires_at
+	`, tokenHash).Scan(&userID, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrResetTokenInvalid
+	}
+	if err != nil {
+		return "", err
+	}
+	if time.Now().UTC().After(expiresAt) {
+		return "", ErrResetTokenInvalid
+	}
+	return userID, nil
+}
+
+func (r *PostgresUserRepository) GetLatestPasswordResetTime(ctx context.Context, userID string) (*time.Time, error) {
+	var created time.Time
+	err := r.db.QueryRowContext(ctx, `SELECT created_at FROM password_reset_tokens WHERE user_id = $1`, userID).Scan(&created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &created, nil
+}
+
 func scanUser(scanner rowScanner) (*model.User, error) {
 	var u model.User
 	var fn, ph, co, bn, vn, lf, tr sql.NullString

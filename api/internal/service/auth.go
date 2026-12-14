@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"os"
 	"strings"
@@ -45,7 +46,14 @@ type AuthService interface {
 	UpdateProfile(ctx context.Context, userID string, req *model.UpdateProfileRequest) (*model.User, error)
 	VerifyEmail(ctx context.Context, token string) (*model.User, error)
 	ResendVerification(ctx context.Context, userID string) error
+
+	// Forgot password
+	RequestPasswordReset(ctx context.Context, email string) error
+	ResetPassword(ctx context.Context, token, newPassword string) error
 }
+
+// passwordResetTTL is how long a "Wachtwoord vergeten" link works.
+const passwordResetTTL = time.Hour
 
 type authService struct {
 	userRepo     repository.UserRepository
@@ -219,6 +227,7 @@ func (s *authService) ChangeEmail(ctx context.Context, userID, currentPassword, 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)); err != nil {
 		return nil, ErrInvalidCredentials
 	}
+	oldEmail := user.Email
 
 	if err := s.userRepo.UpdateEmail(ctx, userID, cleanEmail); err != nil {
 		if errors.Is(err, repository.ErrEmailAlreadyExists) {
@@ -232,6 +241,11 @@ func (s *authService) ChangeEmail(ctx context.Context, userID, currentPassword, 
 
 	// Trigger new verification email
 	_ = s.createAndSendVerificationToken(ctx, userID, cleanEmail)
+
+	// Tell the old address, so the owner notices when someone else did this
+	if !strings.EqualFold(oldEmail, cleanEmail) {
+		s.notify(ctx, emailChangedEmail(oldEmail, cleanEmail, time.Now()).message(oldEmail))
+	}
 
 	return user, nil
 }
@@ -261,7 +275,103 @@ func (s *authService) ChangePassword(ctx context.Context, userID, currentPasswor
 
 	// Revoke other sessions
 	currentTokenHash := hashToken(currentPlainToken)
-	return s.sessionRepo.DeleteOtherSessions(ctx, userID, currentTokenHash)
+	if err := s.sessionRepo.DeleteOtherSessions(ctx, userID, currentTokenHash); err != nil {
+		return err
+	}
+
+	s.notify(ctx, passwordChangedEmail(user.Email, time.Now()).message(user.Email))
+	return nil
+}
+
+// RequestPasswordReset emails a one-time link to set a new password. It says
+// nothing about whether the address has an account: unknown addresses, and a
+// second request within a minute, are ignored without an error.
+func (s *authService) RequestPasswordReset(ctx context.Context, email string) error {
+	cleanEmail, err := validateEmail(email)
+	if err != nil {
+		return ErrEmailInvalid
+	}
+	user, err := s.userRepo.GetByEmail(ctx, cleanEmail)
+	if errors.Is(err, repository.ErrUserNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	latest, err := s.userRepo.GetLatestPasswordResetTime(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	if latest != nil && time.Since(*latest) < time.Minute {
+		return nil
+	}
+
+	plainToken := generateSecureID(32)
+	now := time.Now().UTC()
+	if err := s.userRepo.SavePasswordResetToken(ctx, &model.PasswordResetToken{
+		UserID:    user.ID,
+		TokenHash: hashToken(plainToken),
+		ExpiresAt: now.Add(passwordResetTTL),
+		CreatedAt: now,
+	}); err != nil {
+		return fmt.Errorf("save reset token: %w", err)
+	}
+
+	link := frontendURL() + "/reset-password?token=" + plainToken
+	if s.emailSender != nil {
+		if err := s.emailSender.SendEmail(ctx, passwordResetEmail(link).message(user.Email)); err != nil {
+			return fmt.Errorf("send reset email: %w", err)
+		}
+	}
+	return nil
+}
+
+// ResetPassword sets a new password with the token from a reset link. The link
+// then stops working, every session is logged out, and the user gets an email.
+// Using the link also proves the email address, so it counts as verified.
+func (s *authService) ResetPassword(ctx context.Context, token, newPassword string) error {
+	if err := validatePassword(newPassword); err != nil {
+		return err
+	}
+	cleanToken := strings.TrimSpace(token)
+	if cleanToken == "" {
+		return repository.ErrResetTokenInvalid
+	}
+	userID, err := s.userRepo.ConsumePasswordResetToken(ctx, hashToken(cleanToken))
+	if err != nil {
+		return err
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash password: %w", err)
+	}
+	if err := s.userRepo.UpdatePassword(ctx, userID, string(hash)); err != nil {
+		return err
+	}
+	if err := s.sessionRepo.DeleteAllSessions(ctx, userID); err != nil {
+		return err
+	}
+	if err := s.userRepo.SetVerified(ctx, userID, true); err != nil {
+		return err
+	}
+
+	if user, err := s.userRepo.GetByID(ctx, userID); err == nil {
+		s.notify(ctx, passwordChangedEmail(user.Email, time.Now()).message(user.Email))
+	}
+	return nil
+}
+
+// notify sends a security notice. The change it reports has already been
+// made, so a failure to send is logged, not returned.
+func (s *authService) notify(ctx context.Context, msg EmailMessage) {
+	if s.emailSender == nil {
+		return
+	}
+	if err := s.emailSender.SendEmail(ctx, msg); err != nil {
+		slog.Default().Warn("failed to send security email", "subject", msg.Subject, "err", err)
+	}
 }
 
 func (s *authService) LogoutAll(ctx context.Context, userID string) error {

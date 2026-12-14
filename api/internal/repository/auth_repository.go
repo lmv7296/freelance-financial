@@ -15,6 +15,7 @@ var (
 	ErrSessionNotFound          = errors.New("session not found or expired")
 	ErrSessionExpired           = errors.New("session expired")
 	ErrVerificationTokenInvalid = errors.New("verification token is invalid or expired")
+	ErrResetTokenInvalid        = errors.New("password reset link is invalid or expired")
 )
 
 // UserRepository defines persistence operations for user accounts.
@@ -32,6 +33,14 @@ type UserRepository interface {
 	GetVerificationTokenByHash(ctx context.Context, tokenHash string) (*model.EmailVerificationToken, error)
 	DeleteVerificationToken(ctx context.Context, tokenHash string) error
 	GetLatestTokenTimeByUserID(ctx context.Context, userID string) (*time.Time, error)
+
+	// Password reset tokens: one per user, a new one replaces the old one.
+	SavePasswordResetToken(ctx context.Context, token *model.PasswordResetToken) error
+	// ConsumePasswordResetToken deletes the token and returns its user, so a
+	// link works only once. ErrResetTokenInvalid when unknown or expired.
+	ConsumePasswordResetToken(ctx context.Context, tokenHash string) (userID string, err error)
+	// GetLatestPasswordResetTime is when the current reset link was made, or nil.
+	GetLatestPasswordResetTime(ctx context.Context, userID string) (*time.Time, error)
 }
 
 // SessionRepository defines persistence operations for authentication sessions.
@@ -50,6 +59,7 @@ type MemoryUserRepository struct {
 	users       map[string]*model.User                   // by ID
 	emails      map[string]string                        // email -> ID
 	tokens      map[string]*model.EmailVerificationToken // tokenHash -> token
+	resets      map[string]model.PasswordResetToken      // userID -> reset token
 	userTokens  map[string]string                        // userID -> tokenHash
 	companyRepo CompanyRepository
 }
@@ -63,6 +73,7 @@ func NewMemoryUserRepository(companyRepo ...CompanyRepository) *MemoryUserReposi
 		users:       make(map[string]*model.User),
 		emails:      make(map[string]string),
 		tokens:      make(map[string]*model.EmailVerificationToken),
+		resets:      make(map[string]model.PasswordResetToken),
 		userTokens:  make(map[string]string),
 		companyRepo: cr,
 	}
@@ -320,6 +331,38 @@ func (r *MemoryUserRepository) GetLatestTokenTimeByUserID(ctx context.Context, u
 			t := token.CreatedAt
 			return &t, nil
 		}
+	}
+	return nil, nil
+}
+
+func (r *MemoryUserRepository) SavePasswordResetToken(ctx context.Context, token *model.PasswordResetToken) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.resets[token.UserID] = *token
+	return nil
+}
+
+func (r *MemoryUserRepository) ConsumePasswordResetToken(ctx context.Context, tokenHash string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for userID, t := range r.resets {
+		if t.TokenHash == tokenHash {
+			delete(r.resets, userID)
+			if time.Now().UTC().After(t.ExpiresAt) {
+				return "", ErrResetTokenInvalid
+			}
+			return userID, nil
+		}
+	}
+	return "", ErrResetTokenInvalid
+}
+
+func (r *MemoryUserRepository) GetLatestPasswordResetTime(ctx context.Context, userID string) (*time.Time, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if t, ok := r.resets[userID]; ok {
+		created := t.CreatedAt
+		return &created, nil
 	}
 	return nil, nil
 }
