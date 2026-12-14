@@ -15,10 +15,12 @@ import (
 )
 
 var (
-	ErrInvalidStatus         = errors.New("invalid expense status; must be processing, needs_review, approved, or rejected")
-	ErrInvalidMerchantName   = errors.New("merchant name is required")
+	ErrInvalidStatus          = errors.New("invalid expense status; must be processing, needs_review, approved, or rejected")
+	ErrInvalidMerchantName    = errors.New("merchant name is required")
 	ErrUnsupportedReceiptType = errors.New("unsupported receipt file format; allowed: JPEG, PNG, WebP, HEIC, PDF")
-	ErrReceiptTooLarge       = errors.New("receipt file exceeds maximum allowed size of 10MB")
+	ErrReceiptTooLarge        = errors.New("receipt file exceeds maximum allowed size of 10MB")
+	ErrExpenseClientNotFound  = errors.New("client_id must be an existing client")
+	ErrExpenseInvoiceNotFound = errors.New("invoice_id must be an existing invoice")
 )
 
 const maxReceiptFileSize = 10 * 1024 * 1024 // 10MB
@@ -37,8 +39,8 @@ type ExpenseService interface {
 }
 
 type expenseService struct {
-	expenseRepo  repository.ExpenseRepository
-	clientRepo   repository.ClientInvoiceRepository
+	expenseRepo repository.ExpenseRepository
+	clientRepo  repository.ClientInvoiceRepository
 }
 
 // NewExpenseService creates a new ExpenseService instance.
@@ -108,18 +110,21 @@ func (s *expenseService) CreateExpense(ctx context.Context, companyID string, re
 	var clientName *string
 	var invoiceNumber *string
 
+	// A client or invoice of another company is "not found": never store its ID.
 	if req.ClientID != nil && strings.TrimSpace(*req.ClientID) != "" {
-		client, err := s.clientRepo.GetClientByID(ctx, companyID, *req.ClientID)
-		if err == nil && client != nil {
-			clientName = &client.Name
+		client, err := s.lookupExpenseClient(ctx, companyID, *req.ClientID)
+		if err != nil {
+			return nil, err
 		}
+		clientName = &client.Name
 	}
 
 	if req.InvoiceID != nil && strings.TrimSpace(*req.InvoiceID) != "" {
-		inv, err := s.clientRepo.GetInvoiceByID(ctx, companyID, *req.InvoiceID)
-		if err == nil && inv != nil {
-			invoiceNumber = &inv.InvoiceNumber
+		inv, err := s.lookupExpenseInvoice(ctx, companyID, *req.InvoiceID)
+		if err != nil {
+			return nil, err
 		}
+		invoiceNumber = &inv.InvoiceNumber
 	}
 
 	expenseID := "exp_" + generateSecureID(16)
@@ -142,31 +147,31 @@ func (s *expenseService) CreateExpense(ctx context.Context, companyID string, re
 
 	now := time.Now().UTC()
 	expense := &model.Expense{
-		ID:                   expenseID,
-		Status:               status,
-		Source:               source,
-		MerchantName:         cleanMerchant,
-		MerchantAddress:      req.MerchantAddress,
-		ReceiptDate:          req.ReceiptDate,
-		PaymentMethod:        req.PaymentMethod,
-		Category:             req.Category,
-		Currency:             currency,
-		SubtotalAmount:       subtotalEuros,
-		VatAmount:            vatEuros,
-		TotalAmount:          totalEuros,
-		VatLines:             req.VatLines,
-		LineItems:            req.LineItems,
-		ReceiptURL:           receiptURL,
-		ReceiptContentType:   receiptContentType,
-		ClientID:             req.ClientID,
-		ClientName:           clientName,
-		InvoiceID:            req.InvoiceID,
-		InvoiceNumber:        invoiceNumber,
-		Notes:                req.Notes,
-		CreatedAt:            now,
-		UpdatedAt:            now,
-		CompanyID:            companyID,
-		ReceiptFilePath:      receiptFilePath,
+		ID:                 expenseID,
+		Status:             status,
+		Source:             source,
+		MerchantName:       cleanMerchant,
+		MerchantAddress:    req.MerchantAddress,
+		ReceiptDate:        req.ReceiptDate,
+		PaymentMethod:      req.PaymentMethod,
+		Category:           req.Category,
+		Currency:           currency,
+		SubtotalAmount:     subtotalEuros,
+		VatAmount:          vatEuros,
+		TotalAmount:        totalEuros,
+		VatLines:           req.VatLines,
+		LineItems:          req.LineItems,
+		ReceiptURL:         receiptURL,
+		ReceiptContentType: receiptContentType,
+		ClientID:           req.ClientID,
+		ClientName:         clientName,
+		InvoiceID:          req.InvoiceID,
+		InvoiceNumber:      invoiceNumber,
+		Notes:              req.Notes,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		CompanyID:          companyID,
+		ReceiptFilePath:    receiptFilePath,
 	}
 
 	if expense.VatLines == nil {
@@ -257,27 +262,29 @@ func (s *expenseService) UpdateExpense(ctx context.Context, companyID, id string
 	}
 
 	if req.ClientID != nil {
-		expense.ClientID = req.ClientID
 		if *req.ClientID != "" {
-			client, err := s.clientRepo.GetClientByID(ctx, companyID, *req.ClientID)
-			if err == nil && client != nil {
-				expense.ClientName = &client.Name
+			client, err := s.lookupExpenseClient(ctx, companyID, *req.ClientID)
+			if err != nil {
+				return nil, err
 			}
+			expense.ClientName = &client.Name
 		} else {
 			expense.ClientName = nil
 		}
+		expense.ClientID = req.ClientID
 	}
 
 	if req.InvoiceID != nil {
-		expense.InvoiceID = req.InvoiceID
 		if *req.InvoiceID != "" {
-			inv, err := s.clientRepo.GetInvoiceByID(ctx, companyID, *req.InvoiceID)
-			if err == nil && inv != nil {
-				expense.InvoiceNumber = &inv.InvoiceNumber
+			inv, err := s.lookupExpenseInvoice(ctx, companyID, *req.InvoiceID)
+			if err != nil {
+				return nil, err
 			}
+			expense.InvoiceNumber = &inv.InvoiceNumber
 		} else {
 			expense.InvoiceNumber = nil
 		}
+		expense.InvoiceID = req.InvoiceID
 	}
 
 	if req.Notes != nil {
@@ -397,3 +404,20 @@ func CentsToEuros(cents int64) float64 {
 	return float64(cents) / 100.0
 }
 
+// lookupExpenseClient returns the company's own client, or ErrExpenseClientNotFound.
+func (s *expenseService) lookupExpenseClient(ctx context.Context, companyID, clientID string) (*model.Client, error) {
+	client, err := s.clientRepo.GetClientByID(ctx, companyID, clientID)
+	if errors.Is(err, repository.ErrClientNotFound) || (err == nil && client == nil) {
+		return nil, ErrExpenseClientNotFound
+	}
+	return client, err
+}
+
+// lookupExpenseInvoice returns the company's own invoice, or ErrExpenseInvoiceNotFound.
+func (s *expenseService) lookupExpenseInvoice(ctx context.Context, companyID, invoiceID string) (*model.Invoice, error) {
+	inv, err := s.clientRepo.GetInvoiceByID(ctx, companyID, invoiceID)
+	if errors.Is(err, repository.ErrInvoiceNotFound) || (err == nil && inv == nil) {
+		return nil, ErrExpenseInvoiceNotFound
+	}
+	return inv, err
+}

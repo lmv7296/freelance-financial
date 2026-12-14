@@ -1,4 +1,4 @@
-.PHONY: run dev build test test-cover audit clean db-up db-down db-logs migrate migrate-status migrate-down migrate-baseline help
+.PHONY: run dev build test test-cover audit clean db-up db-down db-logs migrate migrate-status migrate-down migrate-baseline test-isolation help
 
 # Detect Go binary location
 GO ?= $(shell which go 2>/dev/null || which /usr/local/go/bin/go 2>/dev/null || echo go)
@@ -22,6 +22,7 @@ help:
 	@echo "  make migrate-status   - Show which migrations have run"
 	@echo "  make migrate-down     - Roll back the latest migration"
 	@echo "  make migrate-baseline - Mark a database from before the migration tool as migrated (once)"
+	@echo "  make test-isolation   - Check on real Postgres that companies can't reach each other's data"
 	@echo "  make clean      - Remove compiled binaries and test artifacts"
 
 run:
@@ -73,6 +74,18 @@ migrate-down:
 
 migrate-baseline:
 	$(GO) run ./cmd/migrate baseline
+
+# Tenant-isolation test on real Postgres. It uses a throwaway database
+# (tenant_isolation_check) in the dev container; your own database is not touched.
+ISOLATION_DB = tenant_isolation_check
+test-isolation:
+	@set -a; . ./.env; set +a; \
+	docker exec freelancer_db dropdb -U "$$DB_USER" --if-exists $(ISOLATION_DB); \
+	docker exec freelancer_db createdb -U "$$DB_USER" $(ISOLATION_DB) || exit 1; \
+	TEST_DATABASE_URL="postgres://$$DB_USER:$$DB_PASSWORD@localhost:$${DB_PORT:-5432}/$(ISOLATION_DB)?sslmode=disable" \
+		$(GO) test ./internal/handler -run TenantIsolation -count=1 -v; status=$$?; \
+	docker exec freelancer_db dropdb -U "$$DB_USER" $(ISOLATION_DB); \
+	exit $$status
 
 clean:
 	rm -rf bin/ cover.out

@@ -107,7 +107,9 @@ func (h *Handler) CreateExpense(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, service.ErrInvalidMerchantName),
 			errors.Is(err, service.ErrInvalidStatus),
 			errors.Is(err, service.ErrUnsupportedReceiptType),
-			errors.Is(err, service.ErrReceiptTooLarge):
+			errors.Is(err, service.ErrReceiptTooLarge),
+			errors.Is(err, service.ErrExpenseClientNotFound),
+			errors.Is(err, service.ErrExpenseInvoiceNotFound):
 			h.WriteError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
 			h.logger.Error("failed to create expense", "err", err, "company_id", user.CompanyID)
@@ -146,7 +148,9 @@ func (h *Handler) UpdateExpense(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, repository.ErrExpenseNotFound):
 			h.WriteError(w, http.StatusNotFound, "expense not found")
 		case errors.Is(err, service.ErrInvalidStatus),
-			errors.Is(err, service.ErrInvalidMerchantName):
+			errors.Is(err, service.ErrInvalidMerchantName),
+			errors.Is(err, service.ErrExpenseClientNotFound),
+			errors.Is(err, service.ErrExpenseInvoiceNotFound):
 			h.WriteError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
 			h.logger.Error("failed to update expense", "err", err, "id", id)

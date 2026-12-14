@@ -218,7 +218,7 @@ func (r *PostgresSettingsRepository) DeleteLogo(companyID string) error {
 // Invoice Defaults
 func (r *PostgresSettingsRepository) GetInvoiceDefaults(ctx context.Context, companyID string) (*model.InvoiceDefaults, error) {
 	query := `
-		SELECT payment_term_days, number_prefix, next_number, number_padding, default_vat_rate, default_payment_method, footer_text, updated_at
+		SELECT payment_term_days, number_prefix, next_number, number_padding, default_vat_rate::integer, default_payment_method, footer_text, updated_at
 		FROM invoice_defaults
 		WHERE company_id = $1
 	`
@@ -240,10 +240,13 @@ func (r *PostgresSettingsRepository) GetInvoiceDefaults(ctx context.Context, com
 	return &d, nil
 }
 
+// UpdateInvoiceDefaults saves the defaults. The API allows default_payment_method
+// and footer_text to be null but the columns are NOT NULL, so null falls back to
+// the column defaults.
 func (r *PostgresSettingsRepository) UpdateInvoiceDefaults(ctx context.Context, companyID string, defaults *model.InvoiceDefaults) error {
 	query := `
 		INSERT INTO invoice_defaults (company_id, payment_term_days, number_prefix, next_number, number_padding, default_vat_rate, default_payment_method, footer_text, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'PIN / Betaalpas'), COALESCE($8, ''), $9)
 		ON CONFLICT (company_id) DO UPDATE
 		SET payment_term_days = EXCLUDED.payment_term_days,
 		    number_prefix = EXCLUDED.number_prefix,
