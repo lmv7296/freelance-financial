@@ -134,12 +134,20 @@ export default function LoginPage() {
 
         {/* Password */}
         <div className="space-y-1.5">
-          <label
-            htmlFor="page-login-password"
-            className="text-xs font-semibold text-foreground"
-          >
-            {t("auth.password")}
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="page-login-password"
+              className="text-xs font-semibold text-foreground"
+            >
+              {t("auth.password")}
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-[11px] font-medium text-primary hover:underline"
+            >
+              {t("auth.forgotPasswordLink")}
+            </Link>
+          </div>
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input

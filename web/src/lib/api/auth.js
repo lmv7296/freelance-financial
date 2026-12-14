@@ -138,6 +138,33 @@ export const authApi = {
   },
 
   /**
+   * Ask for a "Wachtwoord vergeten" email. The answer is the same whether or
+   * not the address has an account.
+   * @param {string} email
+   * @returns {Promise<{ message: string }>}
+   */
+  forgotPassword: async (email) =>
+    apiRequest("/api/v1/auth/forgot-password", {
+      method: "POST",
+      skipAuthRedirect: true,
+      body: JSON.stringify({ email: email.trim() }),
+    }),
+
+  /**
+   * Set a new password with the token from the reset link. Logs out every
+   * session, so the user logs in again afterwards.
+   * 400: the link is invalid, expired or already used.
+   * @param {{ token: string; password: string }} payload
+   * @returns {Promise<{ message: string }>}
+   */
+  resetPassword: async ({ token, password }) =>
+    apiRequest("/api/v1/auth/reset-password", {
+      method: "POST",
+      skipAuthRedirect: true,
+      body: JSON.stringify({ token, password }),
+    }),
+
+  /**
    * Log out of current session
    * Revokes session on server, expires cookie, and clears stored credentials
    * @param {string} [tokenOverride]

@@ -81,3 +81,27 @@ export function validateRegister(payload = {}) {
     errors,
   };
 }
+
+/**
+ * Validates the "Wachtwoord vergeten" form
+ * @param {{ email?: string }} payload
+ * @returns {{ isValid: boolean; errors: { email?: string } }}
+ */
+export function validateForgotPassword(payload = {}) {
+  const { errors } = validateLogin({ email: payload.email, password: "-" });
+  return { isValid: !errors.email, errors };
+}
+
+/**
+ * Validates a new password and its repetition (password reset)
+ * @param {{ password?: string; confirmPassword?: string }} payload
+ * @returns {{ isValid: boolean; errors: { password?: string; confirmPassword?: string } }}
+ */
+export function validateNewPassword(payload = {}) {
+  const { errors } = validateRegister({
+    email: "placeholder@example.nl",
+    password: payload.password,
+    confirmPassword: payload.confirmPassword ?? "",
+  });
+  return { isValid: Object.keys(errors).length === 0, errors };
+}

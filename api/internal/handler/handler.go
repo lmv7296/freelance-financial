@@ -67,6 +67,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authLimiter *middleware.Rat
 
 	mux.Handle("POST /api/v1/auth/register", authRateMiddleware(http.HandlerFunc(h.Register)))
 	mux.Handle("POST /api/v1/auth/login", authRateMiddleware(http.HandlerFunc(h.Login)))
+	mux.Handle("POST /api/v1/auth/forgot-password", authRateMiddleware(http.HandlerFunc(h.ForgotPassword)))
+	mux.Handle("POST /api/v1/auth/reset-password", authRateMiddleware(http.HandlerFunc(h.ResetPassword)))
 	mux.HandleFunc("POST /api/v1/auth/logout", h.Logout)
 	mux.HandleFunc("GET /api/v1/auth/me", h.RequireAuth(h.GetCurrentUser))
 

@@ -95,8 +95,10 @@ Six SQL migration files are located in `/migrations/` and have been applied to P
 | | `PATCH` | `/api/v1/me/profile` | `UpdateProfileRequest` | `200` `{"user": User}` | Updates onboarding profile & syncs company tables (422 on validation error) |
 | | `POST` | `/api/v1/auth/verify-email` | `{ token }` | `200` `{"user": User}` | Verifies email token (400 on invalid/expired, no auth required) |
 | | `POST` | `/api/v1/auth/resend-verification` | None | `200` `{"message": string}` | Resends verification email (rate-limited 1/min, 429) |
-| | `PATCH` | `/api/v1/me/email` | `{ new_email, current_password }` | `200` `{"user": User}` | Changes email (validates current password, 409 if taken, resets verification) |
-| | `POST` | `/api/v1/auth/change-password` | `{ current_password, new_password }` | `200` `{"message": string}` | Updates password (8–72 chars) and revokes other sessions |
+| | `PATCH` | `/api/v1/me/email` | `{ new_email, current_password }` | `200` `{"user": User}` | Changes email (validates current password, 409 if taken, resets verification). Emails a notice to the old address |
+| | `POST` | `/api/v1/auth/change-password` | `{ current_password, new_password }` | `200` `{"message": string}` | Updates password (8–72 chars), revokes other sessions, emails a "password changed" notice |
+| | `POST` | `/api/v1/auth/forgot-password` | `{ email }` | `200` `{"message": string}` | Emails a one-time reset link (valid 1 hour). Same answer, right away, whether or not the address has an account; a second request within a minute sends nothing. Rate-limited |
+| | `POST` | `/api/v1/auth/reset-password` | `{ token, password }` | `200` `{"message": string}` | Sets the new password with the token from the link. `400` invalid/expired/used link, `422` password not 8–72 chars. Logs out every session, marks the email verified, emails a notice. Rate-limited |
 | | `POST` | `/api/v1/auth/logout-all` | None | `200` `{"message": string}` | Revokes all active sessions for user |
 | **Reference Data** | `GET` | `/api/v1/config` | None | `200` `AppConfig` | Reference lists, VAT rates, merchants |
 | | `GET` | `/api/v1/settings/lists` | None | `200` `{"lists": CompanyLists}` | Company merchant, category, & payment method lists |
