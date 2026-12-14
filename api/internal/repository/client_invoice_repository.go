@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 var (
 	ErrClientNotFound  = errors.New("client not found")
 	ErrInvoiceNotFound = errors.New("invoice not found")
+	// ErrDuplicateInvoiceNumber means the company already has an invoice with this
+	// number (compared case-insensitively, enforced by a unique index).
+	ErrDuplicateInvoiceNumber = errors.New("invoice number already exists for this company")
 )
 
 // ClientInvoiceRepository defines operations for managing clients and invoices.
@@ -177,6 +181,12 @@ func (r *MemoryClientInvoiceRepository) CreateInvoice(ctx context.Context, invoi
 	if cp.ClientName == "" && cp.ClientID != "" {
 		if c, ok := r.clients[cp.ClientID]; ok {
 			cp.ClientName = c.Name
+		}
+	}
+	// Same rule as the unique index on (company_id, lower(invoice_number))
+	for _, existing := range r.invoices {
+		if existing.CompanyID == cp.CompanyID && strings.EqualFold(existing.InvoiceNumber, cp.InvoiceNumber) {
+			return ErrDuplicateInvoiceNumber
 		}
 	}
 	r.invoices[invoice.ID] = &cp

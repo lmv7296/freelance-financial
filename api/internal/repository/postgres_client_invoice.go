@@ -176,6 +176,9 @@ func (r *PostgresClientInvoiceRepository) CreateInvoice(ctx context.Context, inv
 		vatRate, string(lineItemsJSON),
 		invoice.SubtotalCents, invoice.VatAmountCents, invoice.TotalCents, invoice.CreatedAt,
 	)
+	if isUniqueViolation(err) {
+		return ErrDuplicateInvoiceNumber
+	}
 	return err
 }
 

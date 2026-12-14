@@ -323,6 +323,10 @@ func (s *clientInvoiceService) createInvoice(ctx context.Context, companyID stri
 	}
 
 	if err := s.clientRepo.CreateInvoice(ctx, invoice); err != nil {
+		// Another request took the same number between the check above and the insert
+		if errors.Is(err, repository.ErrDuplicateInvoiceNumber) {
+			return nil, ErrInvoiceNumberTaken
+		}
 		return nil, fmt.Errorf("create invoice: %w", err)
 	}
 
